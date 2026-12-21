@@ -4,7 +4,7 @@ import { useAuth } from "./AuthGate";
 
 const API = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8001";
 type Profile = {
-  id: number; profile_name: string; headline: string | null; summary: string | null;
+  id: number; profile_name: string; contact_name: string | null; contact_email: string | null; contact_phone: string | null; headline: string | null; summary: string | null;
   education: string | null; skills: string | null; experience: string | null; projects: string | null;
   certifications: string | null; achievements: string | null; languages: string | null;
   professional_links: string | null; preferred_roles: string | null; preferred_location: string | null;
