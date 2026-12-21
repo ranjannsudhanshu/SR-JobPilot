@@ -12,7 +12,7 @@ type Profile = {
   is_default: boolean;
 };
 const blank = (name = "New Career Profile"): Omit<Profile, "id" | "is_default"> => ({
-  profile_name: name, headline: "", summary: "", education: "", skills: "", experience: "", projects: "",
+  profile_name: name, contact_name: "", contact_email: "", contact_phone: "", headline: "", summary: "", education: "", skills: "", experience: "", projects: "",
   certifications: "", achievements: "", languages: "", professional_links: "", preferred_roles: "",
   preferred_location: "", preferred_job_type: "", work_mode: "", salary_min: null, salary_max: null
 });
