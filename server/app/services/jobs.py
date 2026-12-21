@@ -33,15 +33,37 @@ def clean_html(value: str) -> str:
     return re.sub(r"\s+", " ", html.unescape(value)).strip()
 
 
-def calculate_match(job: dict, skills: list[str]) -> int:
-    if not skills:
-        return 0
+ENTRY_LEVEL_TERMS = ("intern", "internship", "fresher", "graduate", "entry level", "entry-level", "trainee", "junior", "early career")
+SENIOR_TERMS = ("senior", "staff engineer", "principal", "lead engineer", "10+ years", "8+ years")
+
+
+def _role_tokens(search: str) -> list[str]:
+    phrases = [part.strip().lower() for part in re.split(r"[,;|\\n]+", search) if part.strip()]
+    tokens = []
+    for phrase in phrases:
+        tokens.extend(re.findall(r"[a-z0-9+#.]+", phrase))
+    ignored = {"and", "or", "the", "for", "with", "role", "job", "developer", "engineer", "internship", "intern"}
+    return list(dict.fromkeys(token for token in tokens if len(token) > 2 and token not in ignored))
+
+
+def calculate_match(job: dict, skills: list[str], role_tokens: list[str] | None = None) -> int:
     content = " ".join([
         job.get("title", ""), job.get("description", ""),
-        " ".join(job.get("tags", [])),
+        " ".join(job.get("tags", [])), " ".join(job.get("job_types", [])),
     ]).lower()
-    normalized = [x.lower().strip() for x in skills if x.strip()]
-    return min(100, round(sum(1 for skill in normalized if skill in content) / max(1, len(normalized)) * 100))
+    normalized = list(dict.fromkeys(x.lower().strip() for x in skills if x.strip()))
+    role_tokens = role_tokens or []
+    matched_skills = [skill for skill in normalized if skill in content]
+    matched_roles = [term for term in role_tokens if term in content]
+    skill_score = (len(matched_skills) / max(1, len(normalized))) * 60 if normalized else 0
+    role_score = (len(matched_roles) / max(1, len(role_tokens))) * 25 if role_tokens else 0
+    entry_intent = any(term in " ".join(role_tokens) for term in ("intern", "fresher", "graduate", "trainee", "junior"))
+    entry_text = (job.get("title", "") + " " + job.get("description", "") + " " + " ".join(job.get("job_types", []))).lower()
+    entry_fit = 15 if entry_intent and any(term in entry_text for term in ENTRY_LEVEL_TERMS) else 0
+    if entry_intent and any(term in entry_text for term in SENIOR_TERMS):
+        entry_fit = -15
+    score = skill_score + role_score + entry_fit
+    return max(0, min(100, round(score)))
 
 
 def matches_category(job: dict, category: str) -> bool:

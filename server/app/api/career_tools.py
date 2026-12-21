@@ -150,13 +150,26 @@ def scam_check(payload: dict = Body(...), current_user: User = Depends(get_curre
     email = str(payload.get("sender_email") or "").lower()
     if email and not any(domain in email for domain in (".gov", ".edu")) and re.search(r"@(gmail|yahoo|outlook|hotmail)\.", email):
         score += 15; reasons.append("The sender uses a generic mailbox rather than a verifiable company domain.")
-    url = str(payload.get("url") or "")
+    url = str(payload.get("url") or "").strip()
     if url:
-        host = (urlparse(url).hostname or "").lower()
-        if any(short in host for short in ("bit.ly", "tinyurl.com", "t.co", "rb.gy")):
-            score += 20; reasons.append("The application link is shortened and hides its destination.")
-        if host and not host.endswith((".com", ".in", ".org", ".net", ".edu", ".gov")):
-            score += 10; reasons.append("The link domain needs independent verification.")
+        candidate_url = url if re.match(r"^https?://", url, re.I) else "https://" + url
+        parsed = urlparse(candidate_url)
+        host = (parsed.hostname or "").lower().rstrip(".")
+        if parsed.username or parsed.password:
+            score += 35; reasons.append("The link contains embedded login credentials; do not open it.")
+        if not host:
+            score += 20; reasons.append("The application link could not be parsed as a valid web address.")
+        else:
+            if any(short == host or host.endswith("." + short) for short in ("bit.ly", "tinyurl.com", "t.co", "rb.gy", "is.gd", "cutt.ly")):
+                score += 20; reasons.append("The application link is shortened and hides its destination.")
+            if host in ("localhost", "127.0.0.1") or re.fullmatch(r"\\d{1,3}(?:\\.\\d{1,3}){3}", host):
+                score += 25; reasons.append("The link points to a local or raw IP address rather than a recognizable company domain.")
+            if "xn--" in host:
+                score += 20; reasons.append("The domain uses internationalized/punycode labels; verify it carefully for lookalike characters.")
+            if parsed.scheme.lower() != "https":
+                score += 10; reasons.append("The link does not use HTTPS.")
+            if host.count(".") >= 4:
+                score += 10; reasons.append("The link uses an unusually deep subdomain structure.")
     if re.search(r"whatsapp only|telegram only|dm on whatsapp|contact on telegram", text):
         score += 15; reasons.append("The recruiter asks to move the process to an informal messaging channel.")
     score = min(100, score)
