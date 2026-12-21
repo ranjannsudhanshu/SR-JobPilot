@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import EmailAutomation from "./EmailAutomation";
 import CloudAgentSettings from "./CloudAgentSettings";
+import DailyReport from "./DailyReport";
 import AuthGate, { useAuth } from "./AuthGate";
 import {
   Activity, ArrowUpRight, Bell, Bookmark, BriefcaseBusiness, Mail,
@@ -317,6 +318,8 @@ function Dashboard() {
                 <Metric icon={<Send />} label="Tracked applications" value={String(applied.length)} note="Marked by you" color="orange" />
                 <Metric icon={<Activity />} label="Backend status" value={apiOnline ? "Online" : "Offline"} note={apiOnline ? "API connected" : "Connection needed"} color="green" />
               </div>
+
+              <DailyReport />
 
               <div className="jp-dashboard-grid">
                 <section className="jp-panel jp-recent-panel">
