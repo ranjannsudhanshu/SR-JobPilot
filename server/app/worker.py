@@ -160,7 +160,13 @@ def run_agent_cycle():
                         logger.info("Daily digest sent for user_id=%s message_id=%s", user_id, result.get("id"))
                     except Exception:
                         db.rollback()
-                        logger.exception("Daily digest failed for user_id=%s", user_id)
+                        # Throttle failed attempts too; otherwise a missing Gmail send grant
+                        # would generate an error and token refresh every 15 minutes.
+                        retry_row = db.query(AgentSettings).filter_by(user_id=user_id).first()
+                        if retry_row:
+                            retry_row.last_daily_digest_at = datetime.now(timezone.utc)
+                            db.commit()
+                        logger.exception("Daily digest failed for user_id=%s; next attempt is due in 24 hours", user_id)
 
             if prefs.gmail_monitor_enabled and is_due(prefs.last_gmail_scan_at, timedelta(hours=1)):
                 connection = db.query(GmailConnection).filter_by(user_id=user_id).first()
