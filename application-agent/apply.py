@@ -122,6 +122,7 @@ def run(package_path: Path):
             except Exception:
                 skipped.append("resume upload control (needs manual review)")
 
+        # Text inputs and textareas: only fill empty controls with a conservative label match.
         controls = page.locator("input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio]):not([type=password]), textarea")
         for index in range(controls.count()):
             locator = controls.nth(index)
@@ -131,8 +132,10 @@ def run(package_path: Path):
                 metadata = locator.evaluate(
                     """el => {
                       const labels = el.labels ? Array.from(el.labels).map(x => x.innerText).join(' ') : '';
+                      const labelledBy = (el.getAttribute('aria-labelledby') || '').split(/\\s+/)
+                        .map(id => document.getElementById(id)?.innerText || '').join(' ');
                       return {name:el.name,id:el.id,placeholder:el.placeholder,
-                        aria:el.getAttribute('aria-label'),label:labels,type:el.type};
+                        aria:el.getAttribute('aria-label'),label:labels + ' ' + labelledBy,type:el.type};
                     }"""
                 )
                 value = field_value(metadata, candidate)
@@ -140,12 +143,50 @@ def run(package_path: Path):
                     locator.fill(value)
                     filled.append(metadata.get("label") or metadata.get("name") or metadata.get("id") or "matched field")
             except Exception:
-                skipped.append("one or more fields could not be safely filled")
+                skipped.append("one or more text fields could not be safely filled")
+
+        # Select menus are filled only when an existing option exactly matches a known profile value.
+        selects = page.locator("select")
+        for index in range(selects.count()):
+            locator = selects.nth(index)
+            try:
+                if not locator.is_visible() or not locator.is_enabled():
+                    continue
+                metadata = locator.evaluate(
+                    """el => {
+                      const labels = el.labels ? Array.from(el.labels).map(x => x.innerText).join(' ') : '';
+                      const labelledBy = (el.getAttribute('aria-labelledby') || '').split(/\\s+/)
+                        .map(id => document.getElementById(id)?.innerText || '').join(' ');
+                      return {name:el.name,id:el.id,aria:el.getAttribute('aria-label'),label:labels + ' ' + labelledBy};
+                    }"""
+                )
+                value = field_value(metadata, candidate)
+                if not value:
+                    continue
+                current = locator.locator("option:checked").first
+                if current.count() and current.inner_text().strip():
+                    continue
+                options = locator.locator("option")
+                target = None
+                normalized_value = re.sub(r"[^a-z0-9]+", " ", value.lower()).strip()
+                for option_index in range(options.count()):
+                    option = options.nth(option_index)
+                    label = option.inner_text().strip()
+                    normalized_label = re.sub(r"[^a-z0-9]+", " ", label.lower()).strip()
+                    if normalized_label == normalized_value:
+                        target = option.get_attribute("value")
+                        break
+                if target:
+                    locator.select_option(value=target)
+                    filled.append(metadata.get("label") or metadata.get("name") or metadata.get("id") or "matched dropdown")
+            except Exception:
+                skipped.append("one or more dropdowns need manual review")
 
         print("\nSR JobPilot autofill complete.")
         print("Fields filled:", len(filled))
         for item in filled:
             print(" -", item)
+        print("Fields requiring manual review:", len(skipped))
         print("Manual review required. CAPTCHA, OTP, legal declarations and submit controls were not touched.")
         print("The browser will remain open. Review every field, then submit yourself if everything is correct.")
         input("Press Enter here after you have finished reviewing to close the browser...")
