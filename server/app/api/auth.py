@@ -1,5 +1,7 @@
 
 from fastapi import APIRouter, Depends, HTTPException, status
+import logging
+import time
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -17,6 +19,7 @@ from app.core.security import (
 )
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
+logger = logging.getLogger("sr_jobpilot.auth")
 
 bearer_scheme = HTTPBearer(auto_error=True)
 
@@ -91,14 +94,25 @@ def register(data: RegisterRequest, db: Session = Depends(get_db)):
 def login(data: LoginRequest, db: Session = Depends(get_db)):
     email = str(data.email).strip().lower()
 
+    started = time.monotonic()
+    logger.info("Login diagnostic: database lookup started")
     user = db.scalar(
         select(User).where(User.email == email)
     )
+    logger.info("Login diagnostic: database lookup finished in %.2fs; user_found=%s", time.monotonic() - started, bool(user))
 
-    if not user or not verify_password(
-        data.password,
-        user.hashed_password,
-    ):
+    if not user:
+        raise HTTPException(
+            status_code=401,
+            detail="Incorrect email or password",
+        )
+
+    verify_started = time.monotonic()
+    logger.info("Login diagnostic: password verification started")
+    password_valid = verify_password(data.password, user.hashed_password)
+    logger.info("Login diagnostic: password verification finished in %.2fs; valid=%s", time.monotonic() - verify_started, password_valid)
+
+    if not password_valid:
         raise HTTPException(
             status_code=401,
             detail="Incorrect email or password",
