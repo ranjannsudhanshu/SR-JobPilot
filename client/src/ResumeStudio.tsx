@@ -104,7 +104,11 @@ export default function ResumeStudio() {
         <button disabled={!items.length} onClick={() => void analyze()} style={{ marginTop: 12, background: "#282344", color: "#d8ceff", padding: 10, borderRadius: 8, border: "1px solid #6c58a8" }}><Sparkles size={15} /> Analyze latest uploaded resume</button>
         <p style={{ color: "#8f99b4", fontSize: 11 }}>Resume analysis updates your career profile with detected education, skills, experience and projects. Review the extracted details before using them.</p>
       </section>
-      {analysis && <section style={panel}><h3>Extracted profile · Please review</h3>{(["education", "skills", "experience", "projects"] as const).map((key) => <div key={key} style={{ padding: 10, borderTop: "1px solid #ffffff18" }}><strong>{key.toUpperCase()}</strong><p style={{ whiteSpace: "pre-wrap", color: "#b5bdd2" }}>{analysis[key] || "Not detected"}</p></div>)}</section>}
+      {analysis && <section style={panel}><h3>Extracted resume details · Please review</h3>
+        <div style={{ padding: 10, borderTop: "1px solid #ffffff18" }}><strong>CONTACT DETAILS</strong><p style={{ color: "#b5bdd2" }}>Name: {analysis.detected_name || "Not detected"}<br />Email: {analysis.resume_email || "Not detected"}<br />Phone: {analysis.phone || "Not detected"}<br />Links: {(analysis.professional_links || []).join(", ") || "Not detected"}</p></div>
+        {(["summary", "education", "skills", "experience", "projects", "certifications", "achievements", "languages"] as const).map((key) => <div key={key} style={{ padding: 10, borderTop: "1px solid #ffffff18" }}><strong>{key.replaceAll("_", " ").toUpperCase()}</strong><p style={{ whiteSpace: "pre-wrap", color: "#b5bdd2" }}>{analysis[key] || "Not detected — check the original resume text and section heading."}</p></div>)}
+        <p style={{ color: "#9da7c1", fontSize: 11 }}>Detected sections: {(analysis.found_sections || []).join(", ") || "None"}. Text extraction is rule-based; verify names, dates, certificate titles and issuer details against your original document. Scanned/image-only PDFs need OCR and may not be readable yet.</p>
+      </section>}
     </div>
   );
 }
