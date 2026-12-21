@@ -1,4 +1,3 @@
-
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -10,6 +9,7 @@ from app.api.jobs import router as jobs_router
 from app.api.auth import router as auth_router
 from app.api.profile import router as profile_router
 from app.api.resume import router as resume_router
+from app.api.automation import router as automation_router
 
 
 Base.metadata.create_all(bind=engine)
@@ -17,8 +17,8 @@ Base.metadata.create_all(bind=engine)
 
 app = FastAPI(
     title=settings.app_name,
-    version="0.4.0",
-    description="Multi-user AI Job Discovery and Application Platform",
+    version="0.5.0",
+    description="AI job discovery, Gmail job intake and user-approved application workflow.",
 )
 
 app.add_middleware(
@@ -33,6 +33,7 @@ app.include_router(jobs_router)
 app.include_router(auth_router)
 app.include_router(profile_router)
 app.include_router(resume_router)
+app.include_router(automation_router)
 
 
 @app.get("/")
@@ -40,7 +41,7 @@ def root():
     return {
         "app": settings.app_name,
         "status": "running",
-        "phase": "resume-intelligence",
+        "phase": "gmail-job-intake-and-application-review",
     }
 
 
@@ -49,4 +50,5 @@ def health():
     return {
         "status": "healthy",
         "database": "configured",
+        "features": ["authentication", "resume-analysis", "job-discovery", "gmail-job-intake", "application-review"],
     }
