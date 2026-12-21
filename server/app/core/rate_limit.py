@@ -20,8 +20,8 @@ async def rate_limit_middleware(request: Request, call_next):
     policy = _WINDOWS.get(path)
     if policy and request.method == "POST":
         limit, window = policy
-        forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-        client_ip = forwarded or (request.client.host if request.client else "unknown")
+        # Use the ASGI peer address; do not trust caller-supplied X-Forwarded-For.
+        client_ip = request.client.host if request.client else "unknown"
         key = (path, client_ip)
         now = monotonic()
         bucket = _BUCKETS[key]
