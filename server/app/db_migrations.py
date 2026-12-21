@@ -11,6 +11,9 @@ def run_additive_migrations():
     inspector = inspect(engine)
     tables = set(inspector.get_table_names())
     statements = {
+        "users": [
+            ("email_verified", "BOOLEAN NOT NULL DEFAULT TRUE"),
+        ],
         "career_profiles": [
             ("contact_name", "VARCHAR(150)"),
             ("contact_email", "VARCHAR(255)"),
