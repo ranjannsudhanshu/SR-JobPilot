@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FileText, UploadCloud, Trash2, Sparkles, RefreshCw, UserRound, CheckCircle2 } from "lucide-react";
+import { FileText, UploadCloud, Trash2, Sparkles, RefreshCw, UserRound, CheckCircle2, Download } from "lucide-react";
 import { useAuth } from "./AuthGate";
 
 const API = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8001";
@@ -54,6 +54,28 @@ export default function ResumeStudio() {
       setSelectedResumeId(data.resume.id); await load();
     } catch (err) { setError(err instanceof Error ? err.message : "Upload failed."); }
     finally { setBusy(false); if (inputRef.current) inputRef.current.value = ""; }
+  }
+
+  async function downloadResume(item: Resume) {
+    setError(""); setMessage("");
+    try {
+      const response = await fetch(API + "/api/resume/" + item.id + "/download", { headers });
+      if (!response.ok) {
+        let detail = "Could not download this resume.";
+        try { const data = await response.json(); detail = data.detail || detail; } catch { /* Keep the safe fallback message. */ }
+        throw new Error(detail);
+      }
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = item.filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(objectUrl);
+      setMessage("Resume download started.");
+    } catch (err) { setError(err instanceof Error ? err.message : "Download failed."); }
   }
 
   async function remove(id: number) {
@@ -114,6 +136,7 @@ export default function ResumeStudio() {
       {items.length === 0 ? <p style={{ color: "#9da7c1" }}>No resume uploaded yet. Create career profiles first, then upload a resume for each.</p> : items.map((item, index) => (
         <div key={item.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: 12, borderTop: "1px solid #ffffff18", background: selectedResumeId === item.id ? "#25213c" : "transparent", borderRadius: 8 }}>
           <FileText /><div style={{ flex: 1, minWidth: 0 }}><strong>{index + 1}. {item.filename}</strong><div style={{ fontSize: 11, color: "#b6a4ff" }}>{item.profile_name || "Unassigned profile"}</div><div style={{ fontSize: 10, color: "#9da7c1" }}>{new Date(item.uploaded_at).toLocaleString()}</div><select aria-label="Move resume to profile" value={item.career_profile_id || ""} onChange={e => void moveResume(item.id, Number(e.target.value))} style={{ ...inputStyle, marginTop: 7, maxWidth: 260, fontSize: 10 }}>{profiles.map(p => <option key={p.id} value={p.id}>{p.profile_name}</option>)}</select></div>
+          <button onClick={() => void downloadResume(item)} title="Download resume" style={{ padding: 8, borderRadius: 8 }}><Download size={16} /></button>
           <button onClick={() => void analyze(item.id)} disabled={busy} title="Analyze this resume" style={{ padding: 8, borderRadius: 8 }}><Sparkles size={16} /></button>
           <button onClick={() => void remove(item.id)} title="Delete resume" style={{ padding: 8, borderRadius: 8 }}><Trash2 size={16} /></button>
         </div>
