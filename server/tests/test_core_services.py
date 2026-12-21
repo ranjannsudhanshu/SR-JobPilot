@@ -6,6 +6,7 @@ from fastapi import HTTPException
 
 from app.services.jobs import _normalize, _posting_age_days, _safe_job_url, calculate_match
 from app.services.resumes import extract_resume_text
+from app.services.skill_extraction import extract_skills
 
 
 def test_safe_job_url_preserves_query_and_normalizes_host():
@@ -108,3 +109,22 @@ def test_normalize_ashby_public_job(item, expected):
 def test_normalize_ashby_rejects_non_https_apply_url():
     item = {"title":"Security Intern","companyName":"Example","jobUrl":"http://jobs.example.com/1"}
     assert _normalize(item, "Ashby:example") is None
+
+
+
+def test_resume_skill_extraction_finds_skills_in_normal_prose():
+    text = (
+        "Built projects using Python, JavaScript, React and FastAPI. "
+        "Worked with PostgreSQL, Docker, Linux, networking, SIEM and Wireshark."
+    )
+    skills = extract_skills(text)
+    assert {"python", "javascript", "react", "fastapi", "postgresql", "docker", "linux", "networking", "siem", "wireshark"} <= set(skills)
+
+
+def test_resume_skill_extraction_does_not_confuse_java_with_javascript():
+    assert extract_skills("Experience with JavaScript and TypeScript") == ["javascript", "typescript"]
+
+
+def test_resume_skill_extraction_handles_empty_text_and_limits():
+    assert extract_skills("") == []
+    assert len(extract_skills("Python JavaScript React Docker Linux", limit=2)) == 2

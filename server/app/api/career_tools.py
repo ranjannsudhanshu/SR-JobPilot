@@ -12,19 +12,9 @@ from app.models.resume import ResumeDocument
 from app.models.user import User
 from app.models.career_learning_plan import CareerLearningPlan
 from app.services.jobs import discover_jobs
+from app.services.skill_extraction import SKILL_TERMS, extract_skills
 
 router = APIRouter(prefix="/api/career-tools", tags=["Career Intelligence"])
-
-SKILL_TERMS = [
-    "python", "java", "javascript", "typescript", "react", "node.js", "sql", "postgresql",
-    "mongodb", "fastapi", "django", "flask", "rest api", "git", "docker", "aws", "azure",
-    "linux", "windows", "networking", "tcp/ip", "dns", "firewall", "siem", "splunk",
-    "wireshark", "penetration testing", "vulnerability assessment", "incident response",
-    "soc", "cybersecurity", "network security", "owasp", "burp suite", "nmap",
-    "machine learning", "deep learning", "pandas", "numpy", "scikit-learn", "tensorflow",
-    "pytorch", "data analysis", "power bi", "excel", "communication", "problem solving",
-]
-
 
 def get_profile(db: Session, user_id: int, profile_id):
     if not profile_id:
@@ -45,8 +35,8 @@ def get_resume(db: Session, user_id: int, profile: CareerProfile, resume_id=None
 
 
 def normalized_skills(text: str):
-    source = (text or "").lower()
-    return [skill for skill in SKILL_TERMS if skill in source]
+    return extract_skills(text)
+    return extract_skills(text)
 
 
 @router.post("/ats")

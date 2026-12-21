@@ -6,6 +6,7 @@ SR JobPilot is an AI-assisted job discovery and application workspace built with
 
 - Multi-user registration, login and JWT-protected APIs.
 - Candidate profile and PDF/DOCX resume upload and text extraction.
+- Resume skill extraction scans readable resume prose for a curated, whole-word skills catalogue; matching remains heuristic and should be checked against the candidate profile.
 - Resume analysis that extracts candidate information for review.
 - Public job discovery through Arbeitnow, Remotive and RemoteOK; optional operator-configured Greenhouse, Lever and Ashby boards; search, category, location, remote and skill-match filters.
 - Gmail job-email intake using Google OAuth with read-only Gmail permission.

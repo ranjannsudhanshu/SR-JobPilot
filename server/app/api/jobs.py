@@ -10,6 +10,7 @@ from app.models.user import User
 from app.models.discovered_job import DiscoveredJob
 from app.services.job_persistence import persist_discovered_jobs
 from app.services.jobs import discover_jobs
+from app.services.skill_extraction import extract_skills
 
 router = APIRouter(prefix="/api/jobs", tags=["Jobs"])
 
@@ -38,7 +39,7 @@ async def get_recommended_jobs(
         .first()
     )
     skills_text = profile.skills or (resume.extracted_text if resume else "")
-    skills = [part.strip() for part in (skills_text or "").replace("\n", ",").split(",") if len(part.strip()) > 1]
+    skills = extract_skills(skills_text, limit=60)
     preferred_location = profile.preferred_location or ""
     preferred_job_type = (profile.preferred_job_type or "").lower()
     remote = True if "remote" in preferred_job_type or (profile.work_mode or "").lower() == "remote" else None

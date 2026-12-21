@@ -21,6 +21,7 @@ from app.models.saved_job import SavedJob
 from app.services.gmail_jobs import scan_gmail_hr_messages, scan_gmail_jobs
 from app.services.jobs import discover_jobs
 from app.services.job_persistence import persist_discovered_jobs
+from app.services.skill_extraction import extract_skills
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("sr-jobpilot-worker")
@@ -130,7 +131,7 @@ def run_agent_cycle():
                     for profile in profiles:
                         resume = db.query(ResumeDocument).filter_by(user_id=user_id, career_profile_id=profile.id).order_by(ResumeDocument.uploaded_at.desc()).first()
                         skills_text = (profile.skills or "") or (resume.extracted_text if resume else "")
-                        skills = [x.strip() for x in skills_text.replace("\n", ",").split(",") if len(x.strip()) > 1]
+                        skills = extract_skills(skills_text, limit=60)
                         result = asyncio.run(discover_jobs(
                             search=(profile.preferred_roles or "").replace("\n", " ").strip(),
                             category="all",
