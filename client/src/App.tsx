@@ -5,6 +5,7 @@ import CloudAgentSettings from "./CloudAgentSettings";
 import DailyReport from "./DailyReport";
 import ResumeStudio from "./ResumeStudio";
 import ProfileManager from "./ProfileManager";
+import ApplicationTracker from "./ApplicationTracker";
 import AuthGate, { useAuth } from "./AuthGate";
 import {
   Activity, ArrowUpRight, Bell, Bookmark, BriefcaseBusiness, Mail,
@@ -397,9 +398,7 @@ function Dashboard() {
             <SimpleJobPage title="Your shortlisted opportunities" subtitle="Jobs you have saved for later." jobs={savedJobs} saved={saved} applied={applied} onSave={toggleSaved} onApply={markApplied} emptyTitle="No saved jobs yet" emptyText="Save interesting opportunities from Discover Jobs to build your shortlist." />
           )}
 
-          {page === "Applications" && (
-            <SimpleJobPage title="Application tracker" subtitle="Your locally tracked opportunities. Marking a job here does not submit an application." jobs={appliedJobs} saved={saved} applied={applied} onSave={toggleSaved} onApply={markApplied} emptyTitle="Your tracker is waiting" emptyText="When you decide to apply, mark a listing as applied to keep track of it here." />
-          )}
+          {page === "Applications" && <ApplicationTracker />}
 
           {page === "Email Automation" && <EmailAutomation />}
 
