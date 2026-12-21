@@ -1,6 +1,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import EmailAutomation from "./EmailAutomation";
+import AuthGate, { useAuth } from "./AuthGate";
 import {
   Activity, ArrowUpRight, Bell, Bookmark, BriefcaseBusiness, Mail,
   Building2, Check, ChevronDown, FileText, Filter, Globe2,
@@ -57,7 +58,7 @@ const navGroups = [
   },
 ];
 
-const API = "http://127.0.0.1:8001";
+const API = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8001";
 
 function cleanText(value: string) {
   return (value || "")
@@ -90,7 +91,8 @@ function timeAgo(date?: string | null) {
   return `${days} days ago`;
 }
 
-function App() {
+function Dashboard() {
+  const { token, user, signOut } = useAuth();
   const [page, setPage] = useState<Page>("Overview");
   const [jobs, setJobs] = useState<Job[]>([]);
   const [saved, setSaved] = useState<string[]>([]);
@@ -108,7 +110,7 @@ function App() {
     setLoading(true);
     setError("");
     try {
-      const response = await fetch(`${API}/api/jobs/?category=all&page=1`);
+      const response = await fetch(`${API}/api/jobs/recommended?page=1`, { headers: { Authorization: `Bearer ${token}` } });
       if (!response.ok) {
         throw new Error(`Job service returned ${response.status}`);
       }
@@ -131,7 +133,7 @@ function App() {
 
   useEffect(() => {
     loadJobs();
-  }, []);
+  }, [token]);
 
   const filteredJobs = useMemo(() => {
     return jobs.filter((job) => {
@@ -203,9 +205,9 @@ function App() {
         </div>
 
         <div className="jp-profile-mini">
-          <div className="jp-avatar">SR</div>
+          <div className="jp-avatar">{user.full_name.split(/\\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase()}</div>
           <div className="jp-profile-text">
-            <strong>Sudhanshu Ranjan</strong>
+            <strong>{user.full_name}</strong>
             <span>Job Seeker Account</span>
           </div>
           <span className="jp-online-dot" />
@@ -251,7 +253,7 @@ function App() {
               Explore jobs <ArrowUpRight size={15} />
             </button>
           </div>
-          <div className="jp-sidebar-footer">POWERED BY SR CYBERLAB</div>
+          <button className="jp-nav-item" onClick={signOut}><Users size={18}/><span>Sign out</span></button><div className="jp-sidebar-footer">POWERED BY SR CYBERLAB</div>
         </div>
       </aside>
 
@@ -273,7 +275,7 @@ function App() {
             <button className="jp-icon-button" title="Notifications">
               <Bell size={19} /><i />
             </button>
-            <div className="jp-top-avatar">SR</div>
+            <div className="jp-top-avatar">{user.full_name.split(/\\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase()}</div>
           </div>
         </header>
 
@@ -520,4 +522,4 @@ const styles = `
 @media(max-width:800px){.jp-sidebar{transform:translateX(-100%);transition:transform .25s;width:270px}.jp-sidebar.jp-sidebar-open{transform:translateX(0)}.jp-close-menu{display:block}.jp-mobile-overlay{display:block;position:fixed;inset:0;background:#0009;border:0;z-index:25}.jp-main{margin-left:0;width:100%}.jp-menu-button{display:grid;place-items:center}.jp-topbar{height:72px;padding:0 17px}.jp-content{padding:22px 17px}.jp-welcome{padding:25px}.jp-welcome-art{width:170px;transform:scale(.85)}.jp-dashboard-grid{grid-template-columns:1fr}.jp-footer{padding:16px 18px}}
 @media(max-width:560px){.jp-status{font-size:0}.jp-status span{width:8px;height:8px}.jp-top-actions{gap:10px}.jp-welcome{min-height:0;padding:23px 20px}.jp-welcome h2{font-size:27px}.jp-welcome-art{display:none}.jp-stats-grid{gap:9px}.jp-metric{padding:13px}.jp-metric-value{font-size:22px}.jp-dashboard-grid{margin-top:12px}.jp-panel{padding:14px}.jp-job-grid{grid-template-columns:1fr}.jp-page-intro{align-items:flex-start;flex-direction:column}.jp-page-intro h2{font-size:24px}.jp-search-panel{padding:12px}.jp-search-box kbd{display:none}.jp-filter-row{align-items:flex-start}.jp-category-tabs{width:100%}.jp-category-tabs button{padding:8px 7px;font-size:9px}.jp-filter-button{font-size:9px}.jp-feature-grid{grid-template-columns:1fr}.jp-footer{gap:8px;flex-wrap:wrap}.jp-welcome-buttons{gap:8px}.jp-primary-button,.jp-secondary-button{padding:10px 11px;font-size:10px}}
 `;
-export default App;
+export default function App() { return <AuthGate><Dashboard /></AuthGate>; }
