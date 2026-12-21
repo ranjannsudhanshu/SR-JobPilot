@@ -19,6 +19,7 @@ class UserResponse(BaseModel):
     email: EmailStr
     is_active: bool
     email_verified: bool = True
+    role: str = "user"
 
     model_config = ConfigDict(from_attributes=True)
 
