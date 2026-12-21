@@ -304,3 +304,64 @@ def resume_tailor(payload: dict = Body(...), current_user: User = Depends(get_cu
         "truthfulness_guardrail": "Suggestions use only the saved profile and resume text. No experience, credentials, metrics or skills have been invented.",
         "method": "Evidence-based tailoring checklist. It does not overwrite your uploaded resume."
     }
+
+
+
+@router.post("/learning-roadmap")
+def learning_roadmap(payload: dict = Body(...), current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    profile = get_profile(db, current_user.id, payload.get("profile_id"))
+    resume = get_resume(db, current_user.id, profile, payload.get("resume_id"))
+    target_role = str(payload.get("role") or profile.preferred_roles or profile.headline or "").strip()
+    if not target_role:
+        raise HTTPException(422, "Enter a target role to build a learning roadmap.")
+    description = str(payload.get("job_description") or "").strip()
+    background = " ".join([profile.skills or "", profile.experience or "", profile.projects or "", resume.extracted_text if resume else ""])
+    current_skills = sorted(set(normalized_skills(background)))
+    target_skills = sorted(set(normalized_skills(target_role + " " + description)))
+    role_text = target_role.lower()
+    if any(term in role_text for term in ("cyber", "security", "soc", "network", "penetration")):
+        baseline = ["networking", "linux", "siem", "incident response", "wireshark", "firewall", "python"]
+        project = "Build a defensive SOC lab: collect sample logs, write detection rules, investigate a simulated alert and document the incident timeline."
+        practice = ["Triage a sample authentication alert and document evidence.", "Write a short incident report with impact, containment and remediation.", "Explain one network protocol and one common abuse pattern."]
+    elif any(term in role_text for term in ("data", "analyst", "machine learning", "ml", "ai")):
+        baseline = ["python", "sql", "pandas", "numpy", "data analysis", "machine learning"]
+        project = "Build an end-to-end analysis project with a documented dataset, reproducible notebook, validation and a short findings report."
+        practice = ["Clean a small dataset and explain missing-value handling.", "Write SQL queries with joins and aggregations.", "Explain model evaluation and one limitation of your approach."]
+    else:
+        baseline = ["python", "javascript", "sql", "git", "rest api", "docker"]
+        project = "Build and deploy a small, tested application with a documented API, database, error handling and a clear README."
+        practice = ["Design one REST endpoint with validation and tests.", "Debug a database-backed feature and record the root cause.", "Explain a Git workflow and how you handle a merge conflict."]
+    required = sorted(set(target_skills + baseline))
+    gaps = [skill for skill in required if skill not in current_skills]
+    focus = gaps[:6] or required[:4]
+    weeks = [
+        {"week": 1, "phase": "Foundations", "tasks": [f"Review core concepts and terminology for {skill}." for skill in focus[:3]] or ["Review the fundamentals required by the target role."]},
+        {"week": 2, "phase": "Guided practice", "tasks": [f"Complete a beginner lab or guided exercise for {skill}; save notes and evidence." for skill in focus[3:6]] or ["Complete one guided practical exercise and write down what you learned."]},
+        {"week": 3, "phase": "Hands-on practice", "tasks": practice[:2]},
+        {"week": 4, "phase": "Knowledge check", "tasks": [practice[2], "Create a one-page concept sheet and explain the topic aloud without reading."]},
+        {"week": 5, "phase": "Portfolio project", "tasks": [project, "Create a project plan with scope, success criteria and a small first milestone."]},
+        {"week": 6, "phase": "Build and document", "tasks": ["Implement the core workflow and commit small, meaningful changes.", "Document setup steps, tools, design decisions and limitations."]},
+        {"week": 7, "phase": "Testing and improvement", "tasks": ["Test normal, invalid and failure cases; fix the most important issues.", "Add screenshots, sample output or a short demo where safe."]},
+        {"week": 8, "phase": "Portfolio review", "tasks": ["Polish the README and explain your individual contribution truthfully.", "Ask for feedback and make one evidence-based improvement."]},
+        {"week": 9, "phase": "Interview preparation", "tasks": ["Practice explaining the project using Situation, Task, Action and Result.", "Answer five role-specific technical questions aloud."]},
+        {"week": 10, "phase": "Interview preparation", "tasks": ["Complete a timed technical or practical exercise.", "Prepare concise examples of problem solving, teamwork and learning from feedback."]},
+        {"week": 11, "phase": "Application readiness", "tasks": ["Tailor your resume using only skills and outcomes you can demonstrate.", "Shortlist relevant openings and verify each on the employer's official careers page."]},
+        {"week": 12, "phase": "Review and apply", "tasks": ["Review progress against the target role and update your portfolio evidence.", "Apply to suitable roles and track each application and follow-up date."]},
+    ]
+    return {
+        "success": True,
+        "profile_id": profile.id,
+        "target_role": target_role,
+        "current_skills": current_skills,
+        "priority_gaps": gaps[:12],
+        "estimated_duration_weeks": 12,
+        "milestones": [
+            {"day": 30, "goal": "Complete foundations and guided labs; retain notes or lab evidence."},
+            {"day": 60, "goal": "Finish a working portfolio project with tests and clear documentation."},
+            {"day": 90, "goal": "Be interview-ready with project explanations, practice answers and a verified application shortlist."},
+        ],
+        "weekly_plan": weeks,
+        "project_idea": project,
+        "guardrail": "This is a suggested study plan, not a certification or job guarantee. Adjust the pace to your available time and only claim skills you can demonstrate.",
+        "method": "Rule-based roadmap generated from your selected career profile, linked resume and target role.",
+    }
