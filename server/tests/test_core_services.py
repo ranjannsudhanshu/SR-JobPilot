@@ -187,3 +187,41 @@ def test_resume_storage_probe_fails_when_path_is_not_a_directory(tmp_path):
     not_a_directory = tmp_path / "ordinary-file"
     not_a_directory.write_text("not a directory")
     assert probe_upload_storage(not_a_directory) is False
+
+
+
+def test_resume_filename_sanitization_is_cross_platform_and_bounded():
+    from app.services.resumes import sanitize_resume_filename
+
+    assert sanitize_resume_filename(r"..\\private\\candidate.pdf") == "candidate.pdf"
+    assert sanitize_resume_filename("/tmp/candidate.docx") == "candidate.docx"
+    assert len(sanitize_resume_filename("a" * 300 + ".pdf")) == 255
+    with pytest.raises(HTTPException):
+        sanitize_resume_filename(r"..\\..\\")
+
+
+def test_resume_storage_writes_atomically_and_rejects_unsupported_extension(tmp_path, monkeypatch):
+    import app.services.resumes as resume_service
+
+    monkeypatch.setattr(resume_service, "UPLOAD_DIR", tmp_path / "resumes")
+    filename, stored_path = resume_service.save_resume(42, "pdf", b"%PDF-validated-content")
+    path = resume_service.resolve_resume_path(42, stored_path)
+    assert path.name == filename
+    assert path.read_bytes() == b"%PDF-validated-content"
+    assert list(path.parent.glob(".resume-upload-*")) == []
+    with pytest.raises(HTTPException) as unsupported:
+        resume_service.save_resume(42, "exe", b"unsafe")
+    assert unsupported.value.status_code == 415
+
+
+def test_docx_extractor_rejects_excessive_uncompressed_archive(tmp_path):
+    import io
+    import zipfile
+    from app.services.resumes import extract_resume_text
+
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_STORED) as output:
+        output.writestr("word/document.xml", b"x" * (26 * 1024 * 1024))
+    with pytest.raises(HTTPException) as too_large:
+        extract_resume_text("resume.docx", archive.getvalue())
+    assert too_large.value.status_code == 413

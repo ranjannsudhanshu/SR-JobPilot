@@ -10,7 +10,7 @@ from app.models.career_profile import CareerProfile
 from app.models.resume import ResumeDocument
 from app.models.user import CandidateProfile, User
 from app.services.profile_extractor import analyze_resume
-from app.services.resumes import MAX_FILE_SIZE, extract_resume_text, resolve_resume_path, save_resume
+from app.services.resumes import MAX_FILE_SIZE, extract_resume_text, resolve_resume_path, sanitize_resume_filename, save_resume
 
 router = APIRouter(prefix="/api/resume", tags=["Resume"])
 
@@ -102,9 +102,7 @@ async def upload_resume(
     existing_count = db.query(ResumeDocument).filter(ResumeDocument.user_id == current_user.id).count()
     if existing_count >= 4:
         raise HTTPException(409, "Resume library limit reached. Delete one resume before uploading another.")
-    original_filename = Path(file.filename or "").name
-    if not original_filename:
-        raise HTTPException(400, "Please select a resume file.")
+    original_filename = sanitize_resume_filename(file.filename)
     content = await file.read(MAX_FILE_SIZE + 1)
     await file.close()
     if not content:
