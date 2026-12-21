@@ -51,7 +51,7 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(bearer_
     return user
 
 
-@router.post("/register")
+@router.post("/register", response_model=TokenResponse)
 def register(data: RegisterRequest, db: Session = Depends(get_db)):
     email = str(data.email).strip().lower()
     admin_emails = {value.strip().lower() for value in settings.admin_emails.split(",") if value.strip()}
