@@ -30,6 +30,7 @@ type Job = {
   source: string;
   posted_at?: string | null;
   match_score: number;
+  agent_discovered?: boolean;
 };
 
 type Page =
@@ -504,6 +505,7 @@ function JobCard({ job, saved, applied, onSave, onApply }: { job: Job; saved: bo
       <h3>{job.title}</h3>
       <div className="jp-job-meta"><span><MapPin size={14} />{job.location}</span><span><Clock3 size={14} />{timeAgo(job.posted_at)}</span></div>
       <div className="jp-job-tags">
+        {job.agent_discovered && <span className="remote-tag">Cloud agent found</span>}
         {(job.tags || []).slice(0, 4).map((tag) => <span key={tag}>{tag}</span>)}
         {job.remote && <span className="remote-tag">Remote</span>}
       </div>
