@@ -38,7 +38,8 @@ async def get_recommended_jobs(
         .order_by(ResumeDocument.uploaded_at.desc())
         .first()
     )
-    skills_text = profile.skills or (resume.extracted_text if resume else "")
+    # Combine manually entered profile skills with the linked resume so neither source hides the other.
+    skills_text = "\n".join(part for part in (profile.skills or "", resume.extracted_text if resume else "") if part.strip())
     skills = extract_skills(skills_text, limit=60)
     preferred_location = profile.preferred_location or ""
     preferred_job_type = (profile.preferred_job_type or "").lower()

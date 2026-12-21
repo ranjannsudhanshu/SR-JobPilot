@@ -130,7 +130,8 @@ def run_agent_cycle():
                     total_found = 0
                     for profile in profiles:
                         resume = db.query(ResumeDocument).filter_by(user_id=user_id, career_profile_id=profile.id).order_by(ResumeDocument.uploaded_at.desc()).first()
-                        skills_text = (profile.skills or "") or (resume.extracted_text if resume else "")
+                        # Keep both profile-entered skills and resume-derived skills in matching.
+                        skills_text = "\n".join(part for part in (profile.skills or "", resume.extracted_text if resume else "") if part.strip())
                         skills = extract_skills(skills_text, limit=60)
                         result = asyncio.run(discover_jobs(
                             search=(profile.preferred_roles or "").replace("\n", " ").strip(),
