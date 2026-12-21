@@ -288,7 +288,7 @@ def test_resume_download_returns_private_file_response_for_owner(tmp_path, monke
     assert Path(response.path) == resume_file.resolve()
     assert response.media_type == "application/pdf"
     assert response.headers["cache-control"] == "private, no-store"
-    assert "Candidate Resume.pdf" in response.headers["content-disposition"]
+    assert "Candidate%20Resume.pdf" in response.headers["content-disposition"]
 
 
 def test_resume_download_does_not_disclose_missing_or_other_users_resume(tmp_path, monkeypatch):
@@ -372,7 +372,7 @@ def test_gmail_refresh_token_decryption_rejects_tampering(monkeypatch):
 
 @pytest.mark.parametrize("subject,body,expected", [
     ("Interview invitation", "We would like to meet you", "interview"),
-    ("Application update", "Unfortunately, we are not moving forward", "interview"),
+    ("Application update", "Unfortunately, we are not moving forward", "rejection"),
     ("Your application", "Thank you for applying; next steps soon", "hr_reply"),
     ("Weekly newsletter", "Company news and product updates", None),
 ])
