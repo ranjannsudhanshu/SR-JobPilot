@@ -150,9 +150,10 @@ async def discover_jobs(
         unique.setdefault(key or job["id"], job)
 
     filtered = []
+    search_terms = [term.strip().lower() for term in re.split(r"[,;|\\n]+", search) if term.strip()]
     for job in unique.values():
         searchable = " ".join([job["title"], job["company"], job["location"], job["description"], " ".join(job["tags"])]).lower()
-        if search and search.lower().strip() not in searchable:
+        if search_terms and not any(term in searchable for term in search_terms):
             continue
         if location and location.lower() not in job["location"].lower():
             continue
