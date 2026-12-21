@@ -1,4 +1,10 @@
 from datetime import datetime, timedelta, timezone
+import base64
+import re
+from email.mime.application import MIMEApplication
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from pathlib import Path
 from urllib.parse import urlencode
 
 import httpx
@@ -21,7 +27,7 @@ from app.models.reporting import HRMessage
 router = APIRouter(prefix="/api/automation", tags=["Email job automation"])
 GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
-GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
+GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send"
 
 
 def _oauth_ready():
@@ -88,6 +94,66 @@ async def gmail_callback(code: str = Query(...), state: str = Query(...), db: Se
         db.add(GmailConnection(user_id=user_id, gmail_email=gmail_email, refresh_token_encrypted=encrypt_refresh_token(refresh_token)))
     db.commit()
     return HTMLResponse("<h2>Gmail connected to SR JobPilot</h2><p>You can close this tab and return to your dashboard.</p>")
+
+
+@router.post("/gmail/send-application")
+async def send_application_email(payload: dict = Body(...), current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    # Sending is an explicit user-triggered action; no background auto-send is enabled.
+    if payload.get("confirm_send") is not True:
+        raise HTTPException(400, "Explicit send confirmation is required.")
+    recipient = str(payload.get("recipient") or "").strip()
+    subject = str(payload.get("subject") or "").strip()[:250]
+    body = str(payload.get("body") or "").strip()
+    if not re.fullmatch(r"[^@\\s]+@[^@\\s]+\\.[^@\\s]+", recipient):
+        raise HTTPException(422, "Enter a valid recipient email address.")
+    if not subject or not body:
+        raise HTTPException(422, "Email subject and message are required.")
+    profile_id = payload.get("career_profile_id")
+    resume_id = payload.get("resume_document_id")
+    profile = db.query(CareerProfile).filter_by(id=profile_id, user_id=current_user.id).first() if profile_id else None
+    resume = db.query(ResumeDocument).filter_by(id=resume_id, user_id=current_user.id).first() if resume_id else None
+    if not profile or not resume or resume.career_profile_id != profile.id:
+        raise HTTPException(422, "Select a resume that belongs to the chosen career profile.")
+    connection = db.query(GmailConnection).filter_by(user_id=current_user.id).first()
+    if not connection:
+        raise HTTPException(400, "Connect Gmail before sending an application email.")
+    if not settings.gmail_client_id or not settings.gmail_client_secret:
+        raise HTTPException(503, "Gmail OAuth is not configured.")
+    from app.services.gmail_jobs import decrypt_refresh_token
+    async with httpx.AsyncClient(timeout=30) as client:
+        token_response = await client.post(GOOGLE_TOKEN, data={
+            "client_id": settings.gmail_client_id,
+            "client_secret": settings.gmail_client_secret,
+            "refresh_token": decrypt_refresh_token(connection.refresh_token_encrypted),
+            "grant_type": "refresh_token",
+        })
+        if token_response.is_error:
+            raise HTTPException(502, "Gmail token refresh failed. Reconnect Gmail and approve the sending permission.")
+        access_token = token_response.json().get("access_token")
+        if not access_token:
+            raise HTTPException(502, "Google did not return an access token.")
+        file_path = Path(resume.file_path)
+        if not file_path.is_file():
+            raise HTTPException(404, "The selected resume file is no longer available.")
+        attachment = file_path.read_bytes()
+        if len(attachment) > 5 * 1024 * 1024:
+            raise HTTPException(413, "Resume attachment exceeds the 5 MB sending limit.")
+        message = MIMEMultipart()
+        message["To"] = recipient
+        message["Subject"] = subject
+        message["From"] = connection.gmail_email
+        message.attach(MIMEText(body, "plain", "utf-8"))
+        part = MIMEApplication(attachment, _subtype="octet-stream")
+        part.add_header("Content-Disposition", "attachment", filename=resume.original_filename)
+        message.attach(part)
+        raw = base64.urlsafe_b64encode(message.as_bytes()).decode("ascii").rstrip("=")
+        sent = await client.post(f"{GMAIL_API}/messages/send", headers={"Authorization": f"Bearer {access_token}"}, json={"raw": raw})
+        if sent.status_code == 403:
+            raise HTTPException(403, "Gmail sending permission is missing. Disconnect and reconnect Gmail, then approve the new send permission.")
+        if sent.is_error:
+            raise HTTPException(502, "Gmail could not send this message. Check the recipient and reconnect Gmail if needed.")
+        result = sent.json()
+    return {"success": True, "message_id": result.get("id"), "thread_id": result.get("threadId"), "recipient": recipient, "resume_filename": resume.original_filename, "message": "Gmail confirmed the message was sent."}
 
 
 @router.get("/gmail/status")
