@@ -66,6 +66,15 @@ export default function ResumeStudio() {
     } catch (err) { setError(err instanceof Error ? err.message : "Delete failed."); }
   }
 
+  async function moveResume(id: number, profileId: number) {
+    try {
+      const response = await fetch(API + "/api/resume/" + id + "/profile", { method: "PATCH", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ career_profile_id: profileId }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not move resume.");
+      setMessage("Resume linked to " + data.profile_name + "."); setAnalysis(null); await load();
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not move resume."); }
+  }
+
   async function analyze(id: number) {
     setError(""); setMessage(""); setBusy(true);
     try {
@@ -104,7 +113,7 @@ export default function ResumeStudio() {
       <h3>Manage resumes ({items.length}/4)</h3>
       {items.length === 0 ? <p style={{ color: "#9da7c1" }}>No resume uploaded yet. Create career profiles first, then upload a resume for each.</p> : items.map((item, index) => (
         <div key={item.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: 12, borderTop: "1px solid #ffffff18", background: selectedResumeId === item.id ? "#25213c" : "transparent", borderRadius: 8 }}>
-          <FileText /><div style={{ flex: 1, minWidth: 0 }}><strong>{index + 1}. {item.filename}</strong><div style={{ fontSize: 11, color: "#b6a4ff" }}>{item.profile_name || "Unassigned profile"}</div><div style={{ fontSize: 10, color: "#9da7c1" }}>{new Date(item.uploaded_at).toLocaleString()}</div></div>
+          <FileText /><div style={{ flex: 1, minWidth: 0 }}><strong>{index + 1}. {item.filename}</strong><div style={{ fontSize: 11, color: "#b6a4ff" }}>{item.profile_name || "Unassigned profile"}</div><div style={{ fontSize: 10, color: "#9da7c1" }}>{new Date(item.uploaded_at).toLocaleString()}</div><select aria-label="Move resume to profile" value={item.career_profile_id || ""} onChange={e => void moveResume(item.id, Number(e.target.value))} style={{ ...inputStyle, marginTop: 7, maxWidth: 260, fontSize: 10 }}>{profiles.map(p => <option key={p.id} value={p.id}>{p.profile_name}</option>)}</select></div>
           <button onClick={() => void analyze(item.id)} disabled={busy} title="Analyze this resume" style={{ padding: 8, borderRadius: 8 }}><Sparkles size={16} /></button>
           <button onClick={() => void remove(item.id)} title="Delete resume" style={{ padding: 8, borderRadius: 8 }}><Trash2 size={16} /></button>
         </div>
