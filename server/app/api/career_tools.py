@@ -62,17 +62,17 @@ def ats_check(payload: dict = Body(...), current_user: User = Depends(get_curren
     missing = sorted(set(required) - set(candidate))
     keyword_score = round((len(matched) / max(1, len(set(required)))) * 75) if required else 35
     headings = ["education", "experience", "skills", "projects"]
-    heading_score = min(15, sum(1 for h in headings if re.search(r"\\b" + h + r"\\b", resume_text, re.I)) * 4)
-    contact_score = 10 if re.search(r"[\\w.+-]+@[\\w.-]+\\.[A-Za-z]{2,}", resume_text) else 0
+    heading_score = min(15, sum(1 for h in headings if re.search(r"\b" + h + r"\b", resume_text, re.I)) * 4)
+    contact_score = 10 if re.search(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", resume_text) else 0
     score = min(100, keyword_score + heading_score + contact_score)
     suggestions = []
     if missing:
         suggestions.append("Add truthful evidence for relevant missing skills where you actually have them: " + ", ".join(missing[:12]))
-    if not re.search(r"[\\w.+-]+@[\\w.-]+\\.[A-Za-z]{2,}", resume_text):
+    if not re.search(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", resume_text):
         suggestions.append("Add a professional email address to the resume.")
     if len(resume_text) < 700:
         suggestions.append("Resume text looks short; add measurable project and experience details if relevant.")
-    if not headings:
+    if heading_score == 0:
         suggestions.append("Use clear section headings such as Skills, Projects, Education and Experience.")
     return {"success": True, "profile_id": profile.id, "profile_name": profile.profile_name, "resume_id": resume.id, "resume_filename": resume.original_filename, "ats_score": score, "matched_skills": matched, "missing_skills": missing, "suggestions": suggestions, "method": "Heuristic keyword and structure check; not a guarantee of an employer ATS result."}
 
@@ -146,7 +146,7 @@ def scam_check(payload: dict = Body(...), current_user: User = Depends(get_curre
     if re.search(r"guaranteed job|100% selection|no interview required|instant offer", text):
         score += 25; reasons.append("It promises guaranteed selection or an unusually easy offer.")
     email = str(payload.get("sender_email") or "").lower()
-    if email and not any(domain in email for domain in (".gov", ".edu")) and re.search(r"@(gmail|yahoo|outlook|hotmail)\\.", email):
+    if email and not any(domain in email for domain in (".gov", ".edu")) and re.search(r"@(gmail|yahoo|outlook|hotmail)\.", email):
         score += 15; reasons.append("The sender uses a generic mailbox rather than a verifiable company domain.")
     url = str(payload.get("url") or "")
     if url:
