@@ -12,7 +12,8 @@ from app.core.config import settings
 from app.db import get_db
 from app.models.automation import GmailConnection, JobApplication, JobLead
 from app.models.user import User
-from app.services.gmail_jobs import encrypt_refresh_token, scan_gmail_jobs
+from app.services.gmail_jobs import encrypt_refresh_token, scan_gmail_jobs, scan_gmail_hr_messages
+from app.models.reporting import HRMessage
 
 
 router = APIRouter(prefix="/api/automation", tags=["Email job automation"])
@@ -108,6 +109,23 @@ async def scan_email_for_jobs(current_user: User = Depends(get_current_user), db
     if not connection:
         raise HTTPException(400, "Connect Gmail before scanning job emails.")
     return await scan_gmail_jobs(db, connection, current_user.id)
+
+
+@router.post("/gmail/scan-replies")
+async def scan_hr_replies(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    connection = db.query(GmailConnection).filter_by(user_id=current_user.id).first()
+    if not connection:
+        raise HTTPException(400, "Connect Gmail before scanning HR replies.")
+    return await scan_gmail_hr_messages(db, connection, current_user.id)
+
+
+@router.get("/hr-messages")
+def list_hr_messages(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = db.query(HRMessage).filter_by(user_id=current_user.id).order_by(HRMessage.received_at.desc()).limit(100).all()
+    return {"success": True, "messages": [{
+        "id": row.id, "sender": row.sender, "subject": row.subject,
+        "snippet": row.snippet, "category": row.category, "received_at": row.received_at,
+    } for row in rows]}
 
 
 @router.get("/leads")
