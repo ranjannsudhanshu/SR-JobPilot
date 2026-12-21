@@ -3,6 +3,7 @@ from app.models.resume import ResumeDocument
 from app.models.automation import GmailConnection, JobLead, JobApplication
 from app.models.saved_job import SavedJob
 from app.models.reporting import HRMessage, JobDiscoveryRun, FollowUpTask
+from app.models.agent_settings import AgentSettings
 
 __all__ = [
     "User",
@@ -15,4 +16,5 @@ __all__ = [
     "HRMessage",
     "JobDiscoveryRun",
     "FollowUpTask",
+    "AgentSettings",
 ]
