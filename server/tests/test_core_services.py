@@ -448,3 +448,30 @@ def test_production_readiness_blocks_when_email_delivery_is_missing(monkeypatch)
     payload = json.loads(response.body)
     assert response.status_code == 503
     assert "production_email_delivery_required" in payload["blocking_issues"]
+
+
+@pytest.mark.parametrize("source,item,expected_location,expected_tags", [
+    ("Greenhouse:example", {
+        "title": "Security Intern", "absolute_url": "https://boards.greenhouse.io/example/jobs/1",
+        "location": "Remote - India", "content": {"unexpected": "object"},
+        "departments": [{"name": "Security"}],
+    }, "Remote - India", ["Security"]),
+    ("Lever:example", {
+        "text": "SOC Analyst Intern", "hostedUrl": "https://jobs.lever.co/example/1",
+        "categories": ["unexpected", "shape"], "descriptionPlain": "Monitor SIEM",
+    }, "Not specified", []),
+    ("RemoteOK", {
+        "position": "Python Developer Intern", "url": "https://jobs.example.com/1",
+        "location": "Remote", "tags": "python",
+    }, "Remote", ["python"]),
+])
+def test_job_normalization_handles_inconsistent_public_provider_fields(
+    source, item, expected_location, expected_tags
+):
+    job = _normalize(item, source)
+
+    assert job is not None
+    assert job["location"] == expected_location
+    assert job["tags"] == expected_tags
+    assert isinstance(job["job_types"], list)
+    assert isinstance(job["description"], str)
