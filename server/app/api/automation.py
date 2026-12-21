@@ -312,7 +312,8 @@ def application_readiness(application_id: int, current_user: User = Depends(get_
     required = []
     recommended = []
     def check(label, value, target):
-        (required if not value or not str(value).strip() else target).append(label)
+        if not value or not str(value).strip():
+            target.append(label)
     if not profile:
         required.extend(["Career profile", "Contact name", "Contact email", "Contact phone", "Education", "Skills"])
     else:
@@ -325,6 +326,7 @@ def application_readiness(application_id: int, current_user: User = Depends(get_
         check("Professional summary", profile.summary or profile.headline, recommended)
     if not resume_valid:
         required.append("A resume linked to this career profile")
+    url_valid = False
     if not application.application_url:
         required.append("Verified application URL")
         host = None
@@ -335,21 +337,22 @@ def application_readiness(application_id: int, current_user: User = Depends(get_
         if parsed.scheme != "https" or not host or "." not in host or parsed.username or parsed.password:
             required.append("A valid HTTPS application URL")
             ats = "invalid_or_unverified"
-        elif host == "boards.greenhouse.io" or host.endswith(".greenhouse.io"):
-            ats = "Greenhouse"
-        elif host == "jobs.lever.co" or host.endswith(".lever.co"):
-            ats = "Lever"
-        elif host == "jobs.ashbyhq.com" or host.endswith(".ashbyhq.com"):
-            ats = "Ashby"
-        elif host.endswith(".myworkdayjobs.com"):
-            ats = "Workday"
-        elif host.endswith(".smartrecruiters.com"):
-            ats = "SmartRecruiters"
         else:
+            url_valid = True
+        if url_valid and (host == "boards.greenhouse.io" or host.endswith(".greenhouse.io")):
+            ats = "Greenhouse"
+        elif url_valid and (host == "jobs.lever.co" or host.endswith(".lever.co")):
+            ats = "Lever"
+        elif url_valid and (host == "jobs.ashbyhq.com" or host.endswith(".ashbyhq.com")):
+            ats = "Ashby"
+        elif url_valid and host.endswith(".myworkdayjobs.com"):
+            ats = "Workday"
+        elif url_valid and host.endswith(".smartrecruiters.com"):
+            ats = "SmartRecruiters"
+        elif url_valid:
             ats = "External careers site"
-    score_items = 6
-    complete = score_items - min(score_items, len(required))
-    readiness = round((complete / score_items) * 100)
+    core_checks = [bool(profile and profile.contact_name), bool(profile and profile.contact_email), bool(profile and profile.education), bool(profile and profile.skills), resume_valid, url_valid]
+    readiness = round(sum(core_checks) / len(core_checks) * 100)
     return {
         "success": True,
         "application_id": application.id,
@@ -364,7 +367,7 @@ def application_readiness(application_id: int, current_user: User = Depends(get_
         "checks": {
             "career_profile_linked": bool(profile),
             "resume_linked_and_available": resume_valid,
-            "application_url_https": bool(application.application_url and urlparse(application.application_url.strip()).scheme == "https" and host and "." in host),
+            "application_url_https": url_valid,
         },
         "next_step": "Review the employer's official form, verify every prefilled field, and submit it yourself. CAPTCHA, OTP and legal declarations always require your direct action.",
         "notice": "This is a profile/resume readiness check only. SR JobPilot has not opened, filled or submitted the employer's application form.",

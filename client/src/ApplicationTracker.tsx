@@ -25,7 +25,9 @@ export default function ApplicationTracker() {
   const [filter, setFilter] = useState("all");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [error, setError] = useState("");\n  const [readiness, setReadiness] = useState<Record<number, any>>({});\n  const [checkingId, setCheckingId] = useState<number | null>(null);
+  const [error, setError] = useState("");
+  const [readiness, setReadiness] = useState<Record<number, any>>({});
+  const [checkingId, setCheckingId] = useState<number | null>(null);
   const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
 
   const load = useCallback(async () => {
