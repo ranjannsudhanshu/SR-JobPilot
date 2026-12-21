@@ -11,6 +11,8 @@ from app.api.auth import get_current_user
 from app.core.config import settings
 from app.db import get_db
 from app.models.automation import GmailConnection, JobApplication, JobLead
+from app.models.career_profile import CareerProfile
+from app.models.resume import ResumeDocument
 from app.models.user import User
 from app.services.gmail_jobs import encrypt_refresh_token, scan_gmail_jobs, scan_gmail_hr_messages
 from app.models.reporting import HRMessage
@@ -146,7 +148,9 @@ def prepare_application(lead_id: int, current_user: User = Depends(get_current_u
     existing = db.query(JobApplication).filter_by(user_id=current_user.id, lead_id=lead.id).first()
     if existing:
         return {"success": True, "application": {"id": existing.id, "status": existing.status}, "already_prepared": True}
-    application = JobApplication(user_id=current_user.id, lead_id=lead.id, company=lead.company, job_title=lead.job_title, application_url=lead.apply_url, status="needs_review", notes="Created from a Gmail job-related email. Verify role, company and application URL before proceeding.")
+    default_profile = db.query(CareerProfile).filter_by(user_id=current_user.id).order_by(CareerProfile.is_default.desc(), CareerProfile.id.asc()).first()
+    selected_resume = db.query(ResumeDocument).filter_by(user_id=current_user.id, career_profile_id=default_profile.id).order_by(ResumeDocument.uploaded_at.desc()).first() if default_profile else None
+    application = JobApplication(user_id=current_user.id, lead_id=lead.id, company=lead.company, job_title=lead.job_title, application_url=lead.apply_url, status="needs_review", career_profile_id=default_profile.id if default_profile else None, resume_document_id=selected_resume.id if selected_resume else None, notes="Created from a Gmail job-related email. Verify role, company, selected profile and resume before proceeding.")
     db.add(application)
     lead.status = "prepared"
     db.commit()
@@ -159,7 +163,7 @@ def list_applications(current_user: User = Depends(get_current_user), db: Sessio
     rows = db.query(JobApplication).filter_by(user_id=current_user.id).order_by(JobApplication.updated_at.desc()).limit(200).all()
     return {"success": True, "applications": [{
         "id": x.id, "company": x.company, "job_title": x.job_title, "application_url": x.application_url,
-        "status": x.status, "notes": x.notes, "created_at": x.created_at, "updated_at": x.updated_at,
+        "status": x.status, "notes": x.notes, "career_profile_id": x.career_profile_id, "resume_document_id": x.resume_document_id, "created_at": x.created_at, "updated_at": x.updated_at,
     } for x in rows]}
 
 
@@ -173,15 +177,33 @@ def create_application(payload: dict = Body(...), current_user: User = Depends(g
     allowed = {"planning", "needs_review", "approved_to_apply", "applied", "interview", "rejected", "offer", "withdrawn"}
     if status not in allowed:
         raise HTTPException(422, "Unsupported application status.")
+    profile_id = payload.get("career_profile_id")
+    resume_id = payload.get("resume_document_id")
+    selected_profile = None
+    selected_resume = None
+    if profile_id is not None:
+        selected_profile = db.query(CareerProfile).filter_by(id=profile_id, user_id=current_user.id).first()
+        if not selected_profile:
+            raise HTTPException(404, "Selected career profile not found.")
+    if resume_id is not None:
+        selected_resume = db.query(ResumeDocument).filter_by(id=resume_id, user_id=current_user.id).first()
+        if not selected_resume:
+            raise HTTPException(404, "Selected resume not found.")
+        if selected_profile and selected_resume.career_profile_id != selected_profile.id:
+            raise HTTPException(422, "The selected resume does not belong to the selected career profile.")
+        if not selected_profile and selected_resume.career_profile_id:
+            selected_profile = db.query(CareerProfile).filter_by(id=selected_resume.career_profile_id, user_id=current_user.id).first()
     application = JobApplication(
         user_id=current_user.id, company=company, job_title=job_title,
         application_url=(str(payload.get("application_url", "")).strip()[:1500] or None),
         status=status, notes=(str(payload.get("notes", "")).strip()[:5000] or None),
+        career_profile_id=selected_profile.id if selected_profile else None,
+        resume_document_id=selected_resume.id if selected_resume else None,
     )
     db.add(application)
     db.commit()
     db.refresh(application)
-    return {"success": True, "application": {"id": application.id, "company": application.company, "job_title": application.job_title, "application_url": application.application_url, "status": application.status, "notes": application.notes, "created_at": application.created_at, "updated_at": application.updated_at}}
+    return {"success": True, "application": {"id": application.id, "company": application.company, "job_title": application.job_title, "application_url": application.application_url, "status": application.status, "notes": application.notes, "career_profile_id": application.career_profile_id, "resume_document_id": application.resume_document_id, "created_at": application.created_at, "updated_at": application.updated_at}}
 
 
 @router.patch("/applications/{application_id}")
