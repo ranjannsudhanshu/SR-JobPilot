@@ -27,6 +27,8 @@ export default function CareerTools({ mode }: Props) {
   const [busy, setBusy] = useState("");
   const [result, setResult] = useState<any>(null);
   const [error, setError] = useState("");
+  const [copilotQuestion, setCopilotQuestion] = useState("");
+  const [copilotAnswer, setCopilotAnswer] = useState("");
   const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
 
   useEffect(() => {
@@ -53,6 +55,17 @@ export default function CareerTools({ mode }: Props) {
       if (!response.ok) throw new Error(data.detail || "The career tool could not complete this request.");
       setResult({ ...data, tool });
     } catch (err) { setError(err instanceof Error ? err.message : "Tool failed."); }
+    finally { setBusy(""); }
+  }
+
+  async function askCopilot() {
+    setBusy("ai-assistant"); setError(""); setCopilotAnswer("");
+    try {
+      const response = await fetch(API + "/api/career-tools/ai-assistant", { method: "POST", headers, body: JSON.stringify({ profile_id: profileId, resume_id: resumeId, question: copilotQuestion, job_description: description }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "AI Career Copilot could not complete this request.");
+      setCopilotAnswer(data.answer || "No response was returned.");
+    } catch (err) { setError(err instanceof Error ? err.message : "AI Career Copilot failed."); }
     finally { setBusy(""); }
   }
 
@@ -112,6 +125,14 @@ export default function CareerTools({ mode }: Props) {
           <button disabled={!!busy} onClick={() => void run("scam-check")} style={{ ...button, background: "#9a6332" }}><ShieldAlert size={15} /> Scam check</button>
         </div>}
       {error && <p style={{ color: "#ffaaaa", margin: 0 }}>{error}</p>}
+    </section>
+    <section style={panel}>
+      <div style={{ color: "#b6a4ff", fontSize: 10, fontWeight: 800, letterSpacing: 1.2 }}>GROUNDED AI CAREER COPILOT</div>
+      <h3 style={{ margin: 0 }}>Ask your career assistant</h3>
+      <p style={{ color: "#9da7c1", fontSize: 11, margin: 0 }}>Get personalized help using your selected profile, linked resume and optional job description. Requires an AI provider key configured by the server administrator.</p>
+      <textarea rows={3} value={copilotQuestion} onChange={e => setCopilotQuestion(e.target.value)} placeholder="Example: Based on my resume, what should I improve for an entry-level SOC Analyst role?" style={{ ...field, resize: "vertical" }} />
+      <button disabled={!!busy || !profileId || copilotQuestion.trim().length < 8} onClick={() => void askCopilot()} style={button}><Sparkles size={15} /> {busy === "ai-assistant" ? "Thinking…" : "Ask AI Career Copilot"}</button>
+      {copilotAnswer && <div style={{ border: "1px solid #ffffff20", borderRadius: 10, padding: 14, whiteSpace: "pre-wrap", lineHeight: 1.7, fontSize: 12 }}>{copilotAnswer}<p style={{ color: "#f0c17b", fontSize: 10, marginBottom: 0 }}>AI-generated guidance. Verify facts; no application or message has been sent.</p></div>}
     </section>
     {result && <section style={panel}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}><h3 style={{ margin: 0 }}>Result</h3><span style={{ color: "#9da7c1", fontSize: 10 }}>Rule-based assistance · verify before use</span></div>

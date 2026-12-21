@@ -120,3 +120,17 @@ Salary research opens searches on multiple compensation sources rather than inve
 ## Production rate limiting
 
 For multi-instance production deployments, configure `REDIS_URL` on the API service. Redis-backed counters are shared across API replicas. Without it, the API uses process-local limits, which are suitable only for a single instance or development. If configured Redis is unavailable, authentication endpoints fail closed with HTTP 503.
+
+
+## Optional AI Career Copilot
+
+The Career Insights and Interview Coach screens include a grounded AI assistant. It uses the selected user's career profile, optional linked resume text and optional job description to answer career questions. It does not send applications, send recruiter messages or invent candidate experience. Configure an OpenAI-compatible provider on the server only:
+
+```env
+AI_API_KEY=your-provider-key
+AI_BASE_URL=https://api.openai.com/v1
+AI_MODEL=gpt-4o-mini
+AI_REQUEST_TIMEOUT_SECONDS=35
+```
+
+Never put the provider key in the React/Vite environment or commit it. The endpoint is disabled with a clear setup message when no key is configured. Compatible providers must expose the `/chat/completions` API shape.

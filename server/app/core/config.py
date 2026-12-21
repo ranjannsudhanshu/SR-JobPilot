@@ -20,6 +20,12 @@ class Settings(BaseSettings):
     admin_emails: str = ""
     redis_url: str | None = None
 
+    # Optional OpenAI-compatible model endpoint for grounded career assistance.
+    ai_api_key: str | None = None
+    ai_base_url: str = "https://api.openai.com/v1"
+    ai_model: str = "gpt-4o-mini"
+    ai_request_timeout_seconds: int = 35
+
     gmail_client_id: str | None = None
     gmail_client_secret: str | None = None
     gmail_redirect_uri: str | None = None
