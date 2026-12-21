@@ -13,9 +13,12 @@ from app.api.automation import router as automation_router
 from app.api.account import router as account_router
 from app.api.reporting import router as reporting_router
 from app.api.agent import router as agent_router
+from app.api.career_profiles import router as career_profiles_router
+from app.db_migrations import run_additive_migrations
 
 
 Base.metadata.create_all(bind=engine)
+run_additive_migrations()
 
 
 app = FastAPI(
@@ -40,6 +43,7 @@ app.include_router(automation_router)
 app.include_router(account_router)
 app.include_router(reporting_router)
 app.include_router(agent_router)
+app.include_router(career_profiles_router)
 
 
 @app.get("/")
