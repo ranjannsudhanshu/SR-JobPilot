@@ -43,17 +43,36 @@ async def get_recommended_jobs(
     preferred_job_type = (profile.preferred_job_type or "").lower()
     remote = True if "remote" in preferred_job_type or (profile.work_mode or "").lower() == "remote" else None
     role_query = (profile.preferred_roles or "").replace("\n", " ").strip()
-    result = await discover_jobs(
-        search=role_query,
-        category="all",
-        location=preferred_location,
-        remote=remote,
-        skills=skills[:40],
-        page=page,
-    )
-    stored_count = persist_discovered_jobs(db, current_user.id, profile.id, result.get("jobs", []))
-    db.add(JobDiscoveryRun(user_id=current_user.id, source="profile_personalized_multi_source", jobs_found=result.get("total", 0)))
-    db.commit()
+    try:
+        result = await discover_jobs(
+            search=role_query,
+            category="all",
+            location=preferred_location,
+            remote=remote,
+            skills=skills[:40],
+            page=page,
+        )
+        stored_count = persist_discovered_jobs(db, current_user.id, profile.id, result.get("jobs", []))
+        db.add(JobDiscoveryRun(user_id=current_user.id, source="profile_personalized_multi_source", jobs_found=result.get("total", 0)))
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        result = {"success": True, "total": 0, "page": page, "source": "Saved agent discoveries", "providers": {"live_feeds": "temporarily_unavailable"}, "jobs": []}
+        stored_count = 0
+
+    cached_rows = db.query(DiscoveredJob).filter_by(user_id=current_user.id, career_profile_id=profile.id).order_by(DiscoveredJob.last_seen_at.desc()).limit(200).all()
+    merged = {str(job.get("url")): job for job in result.get("jobs", []) if job.get("url")}
+    for row in cached_rows:
+        merged.setdefault(row.url, {
+            "id": str(row.id), "external_id": row.external_job_id, "title": row.title,
+            "company": row.company, "location": row.location, "remote": row.remote,
+            "description": row.description, "tags": [v for v in row.tags.splitlines() if v],
+            "job_types": [v for v in row.job_types.splitlines() if v], "url": row.url,
+            "source": row.source, "posted_at": row.posted_at, "match_score": row.match_score,
+            "agent_discovered": True,
+        })
+    result["jobs"] = list(merged.values())
+    result["total"] = len(result["jobs"])
     result["stored_for_profile"] = stored_count
     result["profile"] = {"id": profile.id, "name": profile.profile_name}
     result["matching_basis"] = "selected career profile and its linked resume" if resume or skills_text else "profile preferences only; add skills or link a resume for stronger matching"
