@@ -7,6 +7,8 @@ from typing import Any
 import httpx
 from fastapi import HTTPException
 
+from app.core.config import settings
+
 PROVIDERS = {
     "Arbeitnow": "https://www.arbeitnow.com/api/job-board-api",
     "Remotive": "https://remotive.com/api/remote-jobs",
@@ -76,6 +78,26 @@ def _normalize(item: dict, source: str) -> dict | None:
         description, tags = item.get("description", ""), item.get("tags") or []
         remote, posted = True, _timestamp(item.get("publication_date"))
         external_id, types = str(item.get("id") or url), [item.get("job_type")] if item.get("job_type") else []
+    elif source.startswith("Greenhouse:"):
+        title, company = item.get("title"), item.get("company_name") or source.split(":", 1)[1]
+        url = item.get("absolute_url")
+        location = ((item.get("location") or {}).get("name") or "Not specified")
+        description = item.get("content", "")
+        departments = item.get("departments") or []
+        tags = [str(x.get("name")) for x in departments if isinstance(x, dict) and x.get("name")]
+        remote = "remote" in location.lower()
+        posted = _timestamp(item.get("updated_at"))
+        external_id, types = str(item.get("id") or url), []
+    elif source.startswith("Lever:"):
+        categories = item.get("categories") or {}
+        title, company = item.get("text"), item.get("company") or source.split(":", 1)[1]
+        url = item.get("hostedUrl") or item.get("applyUrl")
+        location = categories.get("location") or "Not specified"
+        description = item.get("descriptionPlain") or item.get("description") or ""
+        tags = [str(categories.get(k)) for k in ("team", "department", "commitment") if categories.get(k)]
+        remote = "remote" in location.lower()
+        posted = _timestamp((item.get("createdAt") or 0) / 1000) if item.get("createdAt") else None
+        external_id, types = str(item.get("id") or url), [str(categories.get("commitment"))] if categories.get("commitment") else []
     else:
         title, company = item.get("position"), item.get("company")
         url, location = item.get("url"), item.get("location") or "Remote"
@@ -102,8 +124,15 @@ def _normalize(item: dict, source: str) -> dict | None:
 
 
 async def _fetch_provider(client: httpx.AsyncClient, source: str, page: int) -> list[dict]:
-    url = PROVIDERS[source]
-    params = {"page": page} if source == "Arbeitnow" else ({"limit": 100} if source == "Remotive" else None)
+    if source.startswith("Greenhouse:"):
+        board = source.split(":", 1)[1]
+        url, params = f"https://boards-api.greenhouse.io/v1/boards/{board}/jobs", {"content": "true"}
+    elif source.startswith("Lever:"):
+        site = source.split(":", 1)[1]
+        url, params = f"https://api.lever.co/v0/postings/{site}", {"mode": "json"}
+    else:
+        url = PROVIDERS[source]
+        params = {"page": page} if source == "Arbeitnow" else ({"limit": 100} if source == "Remotive" else None)
     headers = {"Accept": "application/json", "User-Agent": "SR-JobPilot/1.0 (job discovery)"}
     response = await client.get(url, params=params, headers=headers)
     response.raise_for_status()
@@ -112,6 +141,10 @@ async def _fetch_provider(client: httpx.AsyncClient, source: str, page: int) -> 
         items = payload.get("data", [])
     elif source == "Remotive":
         items = payload.get("jobs", [])
+    elif source.startswith("Greenhouse:"):
+        items = payload.get("jobs", [])
+    elif source.startswith("Lever:"):
+        items = payload if isinstance(payload, list) else []
     else:
         items = payload[1:] if isinstance(payload, list) else []
     return [job for item in items if isinstance(item, dict) if (job := _normalize(item, source))]
@@ -126,15 +159,25 @@ async def discover_jobs(
     page: int = 1,
 ):
     skills = skills or []
+    provider_urls = dict(PROVIDERS)
+    for board in (settings.greenhouse_boards or "").split(","):
+        slug = board.strip()
+        if re.fullmatch(r"[A-Za-z0-9_-]{2,80}", slug):
+            provider_urls[f"Greenhouse:{slug}"] = f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs"
+    for site in (settings.lever_sites or "").split(","):
+        slug = site.strip()
+        if re.fullmatch(r"[A-Za-z0-9_-]{2,80}", slug):
+            provider_urls[f"Lever:{slug}"] = f"https://api.lever.co/v0/postings/{slug}"
+
     async with httpx.AsyncClient(timeout=18, follow_redirects=True) as client:
         results = await asyncio.gather(
-            *[_fetch_provider(client, name, page) for name in PROVIDERS],
+            *[_fetch_provider(client, name, page) for name in provider_urls],
             return_exceptions=True,
         )
 
     jobs: list[dict] = []
     provider_status = {}
-    for source, result in zip(PROVIDERS, results):
+    for source, result in zip(provider_urls, results):
         if isinstance(result, Exception):
             provider_status[source] = "temporarily_unavailable"
             continue
