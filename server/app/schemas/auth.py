@@ -30,6 +30,14 @@ class TokenResponse(BaseModel):
     user: UserResponse
 
 
+class VerificationRequiredResponse(BaseModel):
+    verification_required: bool = True
+    message: str
+
+
+RegistrationResponse = TokenResponse | VerificationRequiredResponse
+
+
 class ProfileUpdate(BaseModel):
     headline: str | None = Field(default=None, max_length=250)
     education: str | None = None
