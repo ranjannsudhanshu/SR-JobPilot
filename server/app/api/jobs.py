@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.api.auth import get_current_user
 from app.db import get_db
 from app.models.resume import ResumeDocument
+from app.models.reporting import JobDiscoveryRun
 from app.models.user import CandidateProfile, User
 from app.services.jobs import discover_jobs
 
@@ -37,6 +38,8 @@ async def get_recommended_jobs(
         skills=skills[:40],
         page=page,
     )
+    db.add(JobDiscoveryRun(user_id=current_user.id, source="multi_source", jobs_found=result.get("total", 0)))
+    db.commit()
     result["personalized_for"] = current_user.id
     result["matching_basis"] = "candidate profile and latest uploaded resume" if resume or skills_text else "no resume/profile skills yet; upload a resume for personalized matching"
     return result
