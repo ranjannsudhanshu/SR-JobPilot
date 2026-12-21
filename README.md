@@ -139,3 +139,8 @@ Never put the provider key in the React/Vite environment or commit it. The endpo
 ## Application approval gate
 
 The approval endpoint now enforces the complete server-side readiness preflight. An application cannot enter `approved_to_apply` unless its owner has a valid HTTPS application URL, a linked profile with required contact/education/skills fields, and an available resume linked to that profile. Approval is audited in the application notes. This is permission for the user to continue manually on the employer's website; it does not fill or submit external forms. CAPTCHA, OTP, eligibility declarations and final submission remain under the user's direct control.
+
+
+## Job listing quality and freshness
+
+Job feeds now reject non-HTTPS or malformed application links, normalize tracking parameters for stable duplicate detection, and deduplicate by canonical listing URL rather than title/company alone (so distinct locations/requisitions are retained). Search matching uses role tokens as a fallback for multi-word role phrases. Listings expose an age/freshness hint when the provider supplies a date, plus match reasons and an experience-level signal. These are heuristics only: provider dates can be missing or stale, and users should verify the employer's original posting before applying. The dashboard action is labelled 'Track application' because it creates a planning record; it does not mean an external application was submitted.

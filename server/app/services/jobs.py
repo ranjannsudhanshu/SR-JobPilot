@@ -3,6 +3,7 @@ import html
 import re
 from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 from fastapi import HTTPException
@@ -85,6 +86,34 @@ def _timestamp(value: Any) -> str | None:
         return None
 
 
+def _safe_job_url(value: Any) -> str | None:
+    raw = str(value or "").strip()
+    if not raw or len(raw) > 2000:
+        return None
+    try:
+        parsed = urlsplit(raw)
+        if parsed.scheme.lower() != "https" or not parsed.hostname or parsed.username or parsed.password:
+            return None
+        host = parsed.hostname.lower().rstrip(".")
+        if "." not in host:
+            return None
+        port = f":{parsed.port}" if parsed.port and parsed.port != 443 else ""
+        return urlunsplit(("https", host + port, parsed.path or "/", parsed.query, ""))
+    except (ValueError, TypeError):
+        return None
+
+
+def _posting_age_days(value: Any) -> int | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return max(0, (datetime.now(timezone.utc) - parsed.astimezone(timezone.utc)).days)
+    except (ValueError, TypeError, OverflowError):
+        return None
+
 def _normalize(item: dict, source: str) -> dict | None:
     if source == "Arbeitnow":
         title, company = item.get("title"), item.get("company_name")
@@ -127,7 +156,8 @@ def _normalize(item: dict, source: str) -> dict | None:
         remote, posted = True, _timestamp(item.get("date"))
         external_id, types = str(item.get("id") or url), []
 
-    if not title or not url:
+    safe_url = _safe_job_url(url)
+    if not title or not safe_url:
         return None
     return {
         "id": f"{source.lower()}:{external_id}",
@@ -139,7 +169,7 @@ def _normalize(item: dict, source: str) -> dict | None:
         "description": clean_html(description)[:2400],
         "tags": [str(x) for x in tags if x],
         "job_types": types,
-        "url": str(url),
+        "url": safe_url,
         "source": source,
         "posted_at": posted,
     }
@@ -211,25 +241,41 @@ async def discover_jobs(
 
     unique: dict[str, dict] = {}
     for job in jobs:
-        key = re.sub(r"[^a-z0-9]", "", (job["title"] + job["company"]).lower())
+        parsed = urlsplit(job["url"])
+        key = urlunsplit((parsed.scheme, parsed.netloc, parsed.path.rstrip("/"), "", "")).lower()
         unique.setdefault(key or job["id"], job)
 
     filtered = []
     search_terms = [term.strip().lower() for term in re.split(r"[,;|\n]+", search) if term.strip()]
+    role_tokens = _role_tokens(search)
     for job in unique.values():
         searchable = " ".join([job["title"], job["company"], job["location"], job["description"], " ".join(job["tags"])]).lower()
         if search_terms and not any(term in searchable for term in search_terms):
-            continue
-        if location and location.lower() not in job["location"].lower():
+            if not role_tokens or not any(term in searchable for term in role_tokens):
+                continue
+        if location and location.lower() not in job["location"].lower() and not (job["remote"] and job["location"].strip().lower() in {"remote", "worldwide", "anywhere", "global"}):
             continue
         if remote is not None and job["remote"] != remote:
             continue
         if not matches_category(job, category):
             continue
-        job["match_score"] = calculate_match(job, skills)
+        job["match_score"] = calculate_match(job, skills, role_tokens)
+        age_days = _posting_age_days(job.get("posted_at"))
+        job["age_days"] = age_days
+        job["freshness"] = "Date unavailable" if age_days is None else ("New" if age_days <= 3 else "Recent" if age_days <= 14 else "Older listing" if age_days <= 60 else "Check availability")
+        job["match_reasons"] = []
+        matched_skills = [skill for skill in skills if skill.strip().lower() in searchable]
+        if matched_skills:
+            job["match_reasons"].append("Skills: " + ", ".join(matched_skills[:3]))
+        matched_roles = [term for term in role_tokens if term in searchable]
+        if matched_roles:
+            job["match_reasons"].append("Role keywords: " + ", ".join(matched_roles[:3]))
+        if job["remote"]:
+            job["match_reasons"].append("Remote opportunity")
+        job["experience_fit"] = "Entry-level signal detected" if any(term in searchable for term in ENTRY_LEVEL_TERMS) else ("Senior-level wording detected — verify experience requirements" if any(term in searchable for term in SENIOR_TERMS) else "Experience level not clearly stated")
         filtered.append(job)
 
-    filtered.sort(key=lambda item: (item["match_score"], item["posted_at"] or ""), reverse=True)
+    filtered.sort(key=lambda item: (item["match_score"], -(item["age_days"] if item["age_days"] is not None else 99999)), reverse=True)
     return {
         "success": True,
         "total": len(filtered),

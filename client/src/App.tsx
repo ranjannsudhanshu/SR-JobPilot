@@ -31,6 +31,8 @@ type Job = {
   url: string;
   source: string;
   posted_at?: string | null;
+  freshness?: string;
+  age_days?: number | null;
   match_score: number;
   match_reasons?: string[];
   experience_fit?: string;
@@ -573,12 +575,13 @@ function JobCard({ job, saved, applied, onSave, onApply }: { job: Job; saved: bo
         <span className="jp-job-type">{job.job_types?.join(", ") || "Opportunity"}</span>
         <span className="jp-match-label">{job.match_score > 0 ? `${job.match_score}% profile fit` : "Review requirements"}</span>
       </div>
-      {job.experience_fit && <div style={{ color: "#9da7c1", fontSize: 9, marginTop: 7 }}>{job.experience_fit}</div>}
+      {job.freshness && <div style={{ color: job.age_days !== null && job.age_days !== undefined && job.age_days > 60 ? "#e9b978" : "#8fd6b1", fontSize: 9, marginTop: 7 }}>Listing freshness: {job.freshness}{job.age_days !== null && job.age_days !== undefined ? " · " + job.age_days + " days old" : ""}</div>}
+      {job.experience_fit && <div style={{ color: "#9da7c1", fontSize: 9, marginTop: 5 }}>{job.experience_fit}</div>}
       {job.match_reasons && job.match_reasons.length > 0 && <div style={{ color: "#8f99b5", fontSize: 9, marginTop: 5 }}>{job.match_reasons.slice(0, 2).join(" · ")}</div>}
       <div className="jp-job-actions">
         <a href={job.url} target="_blank" rel="noopener noreferrer" className="jp-apply-button">View job <ExternalLink size={15} /></a>
         <button className={`jp-track-button ${applied ? "tracked" : ""}`} onClick={() => onApply(job.id)} disabled={applied}>
-          {applied ? <><Check size={15} /> Tracked</> : <><CircleCheck size={15} /> Mark applied</>}
+          {applied ? <><Check size={15} /> Tracked</> : <><CircleCheck size={15} /> Track application</>}
         </button>
       </div>
     </article>
