@@ -7,12 +7,16 @@ from pathlib import Path
 
 from docx import Document
 from fastapi import HTTPException
+
+from app.core.config import settings
 from pypdf import PdfReader
 
 MAX_FILE_SIZE = 5 * 1024 * 1024
 MAX_PDF_PAGES = 30
 
-UPLOAD_DIR = Path(__file__).resolve().parents[2] / "uploads" / "resumes"
+_default_upload_dir = Path(__file__).resolve().parents[2] / "uploads" / "resumes"
+_configured_upload_dir = Path(settings.resume_upload_dir).expanduser() if settings.resume_upload_dir else None
+UPLOAD_DIR = (_configured_upload_dir if _configured_upload_dir and _configured_upload_dir.is_absolute() else (_default_upload_dir.parent.parent / _configured_upload_dir if _configured_upload_dir else _default_upload_dir))
 
 
 def extract_resume_text(filename: str, content: bytes) -> tuple[str, str]:

@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     # Comma-separated administrator email allowlist; never controlled by public signup.
     admin_emails: str = ""
     redis_url: str | None = None
+    resume_upload_dir: str | None = None
+    resume_storage_persistent: bool = False
 
     # Optional OpenAI-compatible model endpoint for grounded career assistance.
     ai_api_key: str | None = None

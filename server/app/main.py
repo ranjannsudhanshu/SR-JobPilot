@@ -1,10 +1,12 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+import os
 
 from app.core.config import settings
 from app.db import Base, engine
 from app import models
-
 from app.api.jobs import router as jobs_router
 from app.api.auth import router as auth_router
 from app.api.profile import router as profile_router
@@ -18,54 +20,78 @@ from app.api.career_tools import router as career_tools_router
 from app.api.admin import router as admin_router
 from app.core.rate_limit import rate_limit_middleware
 from app.db_migrations import run_additive_migrations
-
+from app.services.resumes import UPLOAD_DIR
 
 Base.metadata.create_all(bind=engine)
 run_additive_migrations()
 
-
-app = FastAPI(
-    title=settings.app_name,
-    version="0.6.0",
-    description="AI job discovery, Gmail job intake and user-approved application workflow.",
-)
-
+app = FastAPI(title=settings.app_name, version="0.7.0", description="AI job discovery, Gmail job intake and user-approved application workflow.")
 app.middleware("http")(rate_limit_middleware)
+app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-app.include_router(jobs_router)
-app.include_router(auth_router)
-app.include_router(profile_router)
-app.include_router(resume_router)
-app.include_router(automation_router)
-app.include_router(account_router)
-app.include_router(reporting_router)
-app.include_router(agent_router)
-app.include_router(career_profiles_router)
-app.include_router(career_tools_router)
-app.include_router(admin_router)
+for router in (jobs_router, auth_router, profile_router, resume_router, automation_router, account_router, reporting_router, agent_router, career_profiles_router, career_tools_router, admin_router):
+    app.include_router(router)
 
 
 @app.get("/")
 def root():
-    return {
-        "app": settings.app_name,
-        "status": "running",
-        "phase": "personal-ai-career-agent",
-    }
+    return {"app": settings.app_name, "status": "running", "phase": "personal-ai-career-agent"}
 
 
 @app.get("/api/health")
 def health():
-    return {
-        "status": "healthy",
-        "database": "configured",
-        "features": ["authentication", "resume-analysis", "multi-source-job-discovery", "gmail-job-intake", "hr-reply-classification", "daily-reports", "follow-up-reminders", "cloud-agent-settings", "multi-career-profiles", "profile-linked-resumes", "ats-check", "skill-gap-analysis", "cover-letter-templates", "interview-question-bank", "job-scam-screening", "salary-source-research", "user-approved-gmail-replies", "shared-redis-rate-limits", "configurable-ai-career-copilot"],
-    }
+    return {"status": "healthy", "database": "configured", "features": ["authentication", "resume-analysis", "multi-source-job-discovery", "gmail-job-intake", "hr-reply-classification", "daily-reports", "follow-up-reminders", "cloud-agent-settings", "multi-career-profiles", "profile-linked-resumes", "ats-check", "skill-gap-analysis", "cover-letter-templates", "interview-question-bank", "job-scam-screening", "salary-source-research", "user-approved-gmail-replies", "shared-redis-rate-limits", "configurable-ai-career-copilot"]}
+
+
+@app.get("/api/health/ready")
+def readiness():
+    """Deployment preflight. Never returns credentials or secret values."""
+    production = settings.app_env.lower() == "production"
+    checks = {}
+    blocking = []
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+        checks["database"] = {"ok": True, "engine": engine.dialect.name}
+    except Exception:
+        checks["database"] = {"ok": False, "engine": engine.dialect.name}
+        blocking.append("database_connection")
+
+    durable_database = engine.dialect.name in ("postgresql", "postgres")
+    checks["production_database"] = {"ok": durable_database, "configured": engine.dialect.name}
+    if production and not durable_database:
+        blocking.append("production_requires_postgresql")
+
+    strong_jwt = len(settings.jwt_secret or "") >= 32
+    checks["jwt_secret"] = {"ok": strong_jwt, "message": "Configured" if strong_jwt else "Use a unique secret of at least 32 characters."}
+    if not strong_jwt:
+        blocking.append("weak_jwt_secret")
+
+    valid_cors = bool(settings.cors_origins) and "*" not in settings.cors_origins
+    checks["cors"] = {"ok": valid_cors, "origin_count": len(settings.cors_origins)}
+    if production and not valid_cors:
+        blocking.append("production_cors_not_configured")
+
+    smtp_ready = all((settings.smtp_host, settings.smtp_username, settings.smtp_password, settings.smtp_from_email))
+    checks["email_verification"] = {"ok": smtp_ready, "required_for_production_signup": production}
+    checks["shared_rate_limit"] = {"ok": bool(settings.redis_url), "mode": "redis" if settings.redis_url else "process_local"}
+    checks["gmail_oauth"] = {"ok": all((settings.gmail_client_id, settings.gmail_client_secret, settings.gmail_redirect_uri, settings.gmail_token_encryption_key))}
+    checks["ai_copilot"] = {"ok": bool(settings.ai_api_key)}
+
+    try:
+        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+        storage_writable = UPLOAD_DIR.is_dir() and os.access(UPLOAD_DIR, os.W_OK)
+    except OSError:
+        storage_writable = False
+    persistent_storage = bool(settings.resume_storage_persistent and settings.resume_upload_dir and storage_writable)
+    checks["resume_storage"] = {"ok": persistent_storage, "mode": "persistent_volume" if persistent_storage else "local_or_unverified_disk", "writable": storage_writable}
+    if production and not persistent_storage:
+        blocking.append("persistent_resume_storage_required")
+    if production and not smtp_ready:
+        checks["email_verification"]["warning"] = "Public signup is disabled until SMTP is configured."
+    if production and not settings.redis_url:
+        checks["shared_rate_limit"]["warning"] = "Limits are process-local; configure Redis before multiple API replicas."
+
+    ready = not blocking
+    payload = {"status": "ready" if ready else "not_ready", "environment": settings.app_env, "checks": checks, "blocking_issues": blocking, "note": "No credentials, tokens, connection strings or secret values are exposed."}
+    return JSONResponse(status_code=200 if ready else 503, content=payload)

@@ -1,0 +1,63 @@
+from io import BytesIO
+
+import pytest
+from docx import Document
+from fastapi import HTTPException
+
+from app.services.jobs import _normalize, _posting_age_days, _safe_job_url, calculate_match
+from app.services.resumes import extract_resume_text
+
+
+def test_safe_job_url_preserves_query_and_normalizes_host():
+    assert _safe_job_url("HTTPS://Example.COM/jobs/123?source=feed#details") == "https://example.com/jobs/123?source=feed"
+
+
+@pytest.mark.parametrize("url", [
+    "http://example.com/job/1", "javascript:alert(1)",
+    "https://user:password@example.com/job/1", "https://localhost/job/1",
+    "https://example.com:invalid/job/1", "", "x" * 2001,
+])
+def test_safe_job_url_rejects_unsafe_or_malformed_urls(url):
+    assert _safe_job_url(url) is None
+
+
+def test_normalize_drops_listing_with_unsafe_apply_url():
+    item = {"position": "Security Analyst", "company": "Example", "url": "http://example.com/apply", "location": "Remote", "description": "Security monitoring"}
+    assert _normalize(item, "RemoteOK") is None
+
+
+def test_normalize_keeps_https_application_url_query():
+    item = {"position": "Security Analyst", "company": "Example", "url": "https://jobs.example.com/apply?id=42&source=feed", "location": "Remote", "description": "Security monitoring"}
+    job = _normalize(item, "RemoteOK")
+    assert job is not None
+    assert job["url"] == "https://jobs.example.com/apply?id=42&source=feed"
+
+
+def test_posting_age_handles_invalid_and_future_dates():
+    assert _posting_age_days("not-a-date") is None
+    assert _posting_age_days("2999-01-01T00:00:00Z") == 0
+
+
+def test_role_and_skill_match_rewards_relevant_entry_level_listing():
+    job = {"title": "Junior Cybersecurity Analyst Intern", "description": "Work with SIEM, network security and incident response.", "tags": ["SOC"], "job_types": ["Internship"]}
+    assert calculate_match(job, ["siem", "network security"], ["cybersecurity", "intern"]) >= 85
+
+
+def test_extract_resume_text_from_docx():
+    document = Document()
+    document.add_heading("Resume", level=1)
+    document.add_paragraph("Candidate skills Python networking cybersecurity projects education experience.")
+    buffer = BytesIO()
+    document.save(buffer)
+    extracted, file_type = extract_resume_text("candidate.docx", buffer.getvalue())
+    assert file_type == "docx"
+    assert "cybersecurity" in extracted.lower()
+
+
+def test_resume_extractor_rejects_unsupported_and_invalid_files():
+    with pytest.raises(HTTPException) as unsupported:
+        extract_resume_text("resume.txt", b"plain text that is long enough to read")
+    assert unsupported.value.status_code == 415
+    with pytest.raises(HTTPException) as invalid_pdf:
+        extract_resume_text("resume.pdf", b"not a pdf")
+    assert invalid_pdf.value.status_code == 400

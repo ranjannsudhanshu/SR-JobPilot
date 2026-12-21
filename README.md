@@ -144,3 +144,30 @@ The approval endpoint now enforces the complete server-side readiness preflight.
 ## Job listing quality and freshness
 
 Job feeds now reject non-HTTPS or malformed application links, normalize tracking parameters for stable duplicate detection, and deduplicate by canonical listing URL rather than title/company alone (so distinct locations/requisitions are retained). Search matching uses role tokens as a fallback for multi-word role phrases. Listings expose an age/freshness hint when the provider supplies a date, plus match reasons and an experience-level signal. These are heuristics only: provider dates can be missing or stale, and users should verify the employer's original posting before applying. The dashboard action is labelled 'Track application' because it creates a planning record; it does not mean an external application was submitted.
+
+
+## Production readiness and persistent resume storage
+
+Use `GET /api/health/ready` before opening public signup. It verifies the database connection, PostgreSQL usage, JWT strength, CORS configuration and resume storage without returning secrets. In production it returns HTTP 503 until critical checks pass.
+
+Resume files must not live on an ephemeral container filesystem. For Render, create and mount a persistent disk on the **web service** (for example, mount path `/var/data`), then set:
+
+```env
+RESUME_UPLOAD_DIR=/var/data/resumes
+RESUME_STORAGE_PERSISTENT=true
+```
+
+The Render Blueprint exposes these settings but intentionally does not create a paid disk automatically. Confirm disk pricing and attach it in the Render dashboard before setting the persistence flag to true. Keep the worker and API on the same PostgreSQL database; the worker does not need direct resume-file access.
+
+## Regression tests
+
+Install test dependencies and run from the server directory:
+
+```powershell
+pip install -r requirements-dev.txt
+$env:JWT_SECRET = "local-test-secret-change-this-to-a-long-random-value"
+$env:PYTHONPATH = "."
+pytest -q
+```
+
+CI now compiles the backend, imports the API and worker, runs backend regression tests, and builds the React/TypeScript frontend.
