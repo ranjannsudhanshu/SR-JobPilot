@@ -2,11 +2,11 @@ import { useEffect, useState } from "react";
 import { useAuth } from "./AuthGate";
 
 const API = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8001";
-type Settings = { background_search_enabled: boolean; gmail_monitor_enabled: boolean; daily_report_enabled: boolean; search_interval_hours: number; last_search_at?: string | null; last_gmail_scan_at?: string | null };
+type Settings = { background_search_enabled: boolean; gmail_monitor_enabled: boolean; daily_report_enabled: boolean; daily_digest_email_enabled: boolean; search_interval_hours: number; last_search_at?: string | null; last_gmail_scan_at?: string | null };
 
 export default function CloudAgentSettings() {
   const { token } = useAuth();
-  const [settings, setSettings] = useState<Settings>({ background_search_enabled: false, gmail_monitor_enabled: false, daily_report_enabled: true, search_interval_hours: 6 });
+  const [settings, setSettings] = useState<Settings>({ background_search_enabled: false, gmail_monitor_enabled: false, daily_report_enabled: true, daily_digest_email_enabled: false, search_interval_hours: 6 });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
@@ -33,7 +33,7 @@ export default function CloudAgentSettings() {
     finally { setSaving(false); }
   }
 
-  const toggle = (key: "background_search_enabled" | "gmail_monitor_enabled" | "daily_report_enabled", label: string, description: string) => (
+  const toggle = (key: "background_search_enabled" | "gmail_monitor_enabled" | "daily_report_enabled" | "daily_digest_email_enabled", label: string, description: string) => (
     <label className="ca-toggle-row"><span><strong>{label}</strong><small>{description}</small></span>
       <input type="checkbox" checked={settings[key]} disabled={loading || saving} onChange={e => void save({ [key]: e.target.checked })} />
     </label>
@@ -47,6 +47,7 @@ export default function CloudAgentSettings() {
       {toggle("background_search_enabled", "Automatic job discovery", "Find and record matching jobs while you are offline.")}
       {toggle("gmail_monitor_enabled", "Gmail and HR inbox monitoring", "Check connected Gmail for job leads, recruiter replies and interview messages.")}
       {toggle("daily_report_enabled", "Daily career report", "Keep daily career metrics available in your workspace.")}
+      {toggle("daily_digest_email_enabled", "Email me a daily career digest", "Send a daily summary to your connected Gmail. This is a separate opt-in and requires the cloud worker plus Gmail send permission.")}
       <div className="ca-toggle-row"><span><strong>Search frequency</strong><small>How often the cloud worker checks public job feeds.</small></span>
         <select className="ca-select" value={settings.search_interval_hours} disabled={saving} onChange={e => void save({ search_interval_hours: Number(e.target.value) })}>
           <option value={1}>Every hour</option><option value={3}>Every 3 hours</option><option value={6}>Every 6 hours</option><option value={12}>Every 12 hours</option><option value={24}>Daily</option>
