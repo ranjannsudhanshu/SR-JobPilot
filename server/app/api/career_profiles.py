@@ -70,6 +70,8 @@ def create_profile(payload: dict, current_user: User = Depends(get_current_user)
     if db.query(CareerProfile).filter_by(user_id=current_user.id, profile_name=name).first():
         raise HTTPException(409, "A profile with this name already exists.")
     existing = db.query(CareerProfile).filter_by(user_id=current_user.id).count()
+    if existing >= 4:
+        raise HTTPException(409, "You can create up to four career profiles, matching the four resume slots.")
     profile = CareerProfile(user_id=current_user.id, profile_name=name, is_default=(existing == 0))
     for key in EDITABLE - {"profile_name"}:
         if key in payload:
