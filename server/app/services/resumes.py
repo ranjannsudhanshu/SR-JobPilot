@@ -26,7 +26,7 @@ def sanitize_resume_filename(filename: str | None) -> str:
     safe_name = normalized.rsplit("/", 1)[-1].strip()
     if not safe_name or safe_name in {".", ".."}:
         raise HTTPException(400, "Please select a resume file.")
-    safe_name = re.sub(r'[\\x00-\\x1f\\x7f<>:"|?*]', "", safe_name)
+    safe_name = re.sub(r'[\x00-\x1f\x7f<>:"|?*]', "", safe_name)
     safe_name = safe_name.rstrip(" .")
     if not safe_name or safe_name in {".", ".."}:
         raise HTTPException(400, "Please select a valid resume filename.")
