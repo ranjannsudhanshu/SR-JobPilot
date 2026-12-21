@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { Mail, ShieldCheck, RefreshCw, ExternalLink, CheckCircle2, AlertCircle, BriefcaseBusiness, Link2, LogOut } from "lucide-react";
 
-const API = "http://127.0.0.1:8001";
+const API = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8001";
 type Lead = { id:number; sender:string; subject:string; company:string; job_title:string; apply_url:string|null; status:string; received_at:string|null };
 type Application = { id:number; company:string; job_title:string; application_url:string|null; status:string };
+type Profile = { id:number; profile_name:string; is_default:boolean };
+type Resume = { id:number; filename:string; career_profile_id:number|null };
 
 export default function EmailAutomation() {
   const [token,setToken] = useState(() => localStorage.getItem("srjp_access_token") || "");
@@ -15,6 +17,13 @@ export default function EmailAutomation() {
   const [gmailEmail,setGmailEmail] = useState("");
   const [leads,setLeads] = useState<Lead[]>([]);
   const [applications,setApplications] = useState<Application[]>([]);
+  const [profiles,setProfiles] = useState<Profile[]>([]);
+  const [resumes,setResumes] = useState<Resume[]>([]);
+  const [profileId,setProfileId] = useState<number | "">("");
+  const [resumeId,setResumeId] = useState<number | "">("");
+  const [recipient,setRecipient] = useState("");
+  const [mailSubject,setMailSubject] = useState("Application for the advertised role");
+  const [mailBody,setMailBody] = useState("Dear Hiring Team,\\n\\nI am interested in the advertised opportunity. Please find my resume attached for your consideration.\\n\\nRegards");
   const [busy,setBusy] = useState("");
   const [message,setMessage] = useState("");
   const [error,setError] = useState("");
@@ -32,8 +41,13 @@ export default function EmailAutomation() {
     try {
       const status = await request("/api/automation/gmail/status");
       setConnected(status.connected); setGmailEmail(status.email || "");
-      const [leadData,appData] = await Promise.all([request("/api/automation/leads"),request("/api/automation/applications")]);
+      const [leadData,appData,profileData,resumeData] = await Promise.all([request("/api/automation/leads"),request("/api/automation/applications"),request("/api/career-profiles/"),request("/api/resume/list")]);
       setLeads(leadData.leads || []); setApplications(appData.applications || []);
+      const profileRows:Profile[] = profileData.profiles || []; const resumeRows:Resume[] = resumeData.resumes || [];
+      setProfiles(profileRows); setResumes(resumeRows);
+      const active = profileRows.find(p => p.id === profileId) || profileRows.find(p => p.is_default) || profileRows[0];
+      setProfileId(active?.id || "");
+      setResumeId(current => current || resumeRows.find(r => r.career_profile_id === active?.id)?.id || "");
     } catch (e) { setError(e instanceof Error ? e.message : "Could not load email automation."); }
   }
 
@@ -69,6 +83,18 @@ export default function EmailAutomation() {
     finally { setBusy(""); }
   }
 
+  async function sendApplicationEmail() {
+    if (!profileId || !resumeId || !recipient.trim()) { setError("Select a career profile, linked resume and recipient email."); return; }
+    const resume = resumes.find(item => item.id === resumeId);
+    if (!window.confirm("Send this application email to " + recipient + " with " + (resume?.filename || "the selected resume") + " attached?")) return;
+    setBusy("send"); setError(""); setMessage("");
+    try {
+      const data = await request("/api/automation/gmail/send-application", { method:"POST", body:JSON.stringify({ recipient, subject:mailSubject, body:mailBody, career_profile_id:profileId, resume_document_id:resumeId, confirm_send:true }) });
+      setMessage(data.message || "Gmail confirmed the email was sent.");
+    } catch(e) { setError(e instanceof Error ? e.message : "Email could not be sent."); }
+    finally { setBusy(""); }
+  }
+
   async function disconnect() {
     setBusy("disconnect");
     try { await request("/api/automation/gmail/disconnect",{method:"DELETE"}); setConnected(false); setGmailEmail(""); setMessage("Gmail disconnected from SR JobPilot."); }
@@ -79,7 +105,7 @@ export default function EmailAutomation() {
   function signOut() { localStorage.removeItem("srjp_access_token"); setToken(""); setConnected(false); setLeads([]); setApplications([]); }
 
   return <section className="jp-email-page">
-    <div className="jp-email-hero"><div className="jp-email-hero-icon"><Mail size={27}/></div><div><div className="jp-eyebrow">EMAIL-POWERED JOB DISCOVERY</div><h2>Your inbox. <span>Your next opportunity.</span></h2><p>Connect Gmail with read-only access, detect job leads and prepare applications for your review.</p></div></div>
+    <div className="jp-email-hero"><div className="jp-email-hero-icon"><Mail size={27}/></div><div><div className="jp-eyebrow">EMAIL-POWERED JOB DISCOVERY</div><h2>Your inbox. <span>Your next opportunity.</span></h2><p>Connect Gmail to detect job leads and send application emails with your selected resume after explicit confirmation.</p></div></div>
     {message && <div className="jp-email-alert success"><CheckCircle2 size={17}/>{message}</div>}
     {error && <div className="jp-email-alert error"><AlertCircle size={17}/>{error}</div>}
     {!token ? <div className="jp-panel jp-email-auth"><div className="jp-panel-heading"><div><h3>Sign in to SR JobPilot</h3><p>Use your existing JobPilot account to protect your email connection.</p></div><ShieldCheck/></div>
@@ -91,9 +117,21 @@ export default function EmailAutomation() {
       </form><button className="jp-text-button" onClick={()=>setMode(mode==="login"?"register":"login")}>{mode==="login"?"New to SR JobPilot? Create an account":"Already registered? Sign in"}</button>
     </div> : <>
       <div className="jp-panel jp-email-connect">
-        <div className="jp-panel-heading"><div><h3>Gmail connection</h3><p>OAuth authorization · Read-only Gmail scope</p></div><span className={`jp-email-state ${connected?"is-connected":""}`}>{connected?"Connected":"Not connected"}</span></div>
-        {connected ? <div className="jp-email-connected"><div className="jp-email-gmail"><Mail size={19}/><div><strong>{gmailEmail}</strong><span>SR JobPilot can scan job-related messages only.</span></div></div><div className="jp-email-actions"><button className="jp-secondary-button" onClick={()=>void refresh()}><RefreshCw size={15}/> Refresh status</button><button className="jp-primary-button" disabled={busy==="scan"} onClick={()=>void scan()}><RefreshCw size={15}/>{busy==="scan"?"Scanning...":"Scan job emails"}</button><button className="jp-email-disconnect" disabled={busy==="disconnect"} onClick={()=>void disconnect()}>Disconnect</button></div></div> :
+        <div className="jp-panel-heading"><div><h3>Gmail connection</h3><p>OAuth authorization · Gmail read and send permissions</p></div><span className={`jp-email-state ${connected?"is-connected":""}`}>{connected?"Connected":"Not connected"}</span></div>
+        {connected ? <div className="jp-email-connected"><div className="jp-email-gmail"><Mail size={19}/><div><strong>{gmailEmail}</strong><span>SR JobPilot can scan job-related messages. Sending happens only after you confirm each email.</span></div></div><div className="jp-email-actions"><button className="jp-secondary-button" onClick={()=>void refresh()}><RefreshCw size={15}/> Refresh status</button><button className="jp-primary-button" disabled={busy==="scan"} onClick={()=>void scan()}><RefreshCw size={15}/>{busy==="scan"?"Scanning...":"Scan job emails"}</button><button className="jp-email-disconnect" disabled={busy==="disconnect"} onClick={()=>void disconnect()}>Disconnect</button></div></div> :
         <div className="jp-email-empty"><p>Connect the Gmail account where you receive job alerts and recruiter emails.</p><button className="jp-primary-button" disabled={busy==="connect"} onClick={()=>void connect()}><Link2 size={16}/>{busy==="connect"?"Opening Google...":"Connect Gmail"}</button><button className="jp-text-button" onClick={()=>void refresh()}><RefreshCw size={14}/> Refresh status</button></div>}
+      </div>
+      <div className="jp-panel" style={{ marginBottom: 16 }}>
+        <div className="jp-panel-heading"><div><h3>Send an application email</h3><p>Choose a profile and its linked resume. Review every message before sending.</p></div><Mail/></div>
+        <div className="jp-email-form">
+          <label>Career profile<select value={profileId} onChange={e=>{const id=Number(e.target.value);setProfileId(id);setResumeId(resumes.find(r=>r.career_profile_id===id)?.id || "");}}>{profiles.map(p=><option key={p.id} value={p.id}>{p.profile_name}{p.is_default?" · Default":""}</option>)}</select></label>
+          <label>Resume attachment<select value={resumeId} onChange={e=>setResumeId(e.target.value?Number(e.target.value):"")}><option value="">Select linked resume</option>{resumes.filter(r=>r.career_profile_id===profileId).map(r=><option key={r.id} value={r.id}>{r.filename}</option>)}</select></label>
+          <label>Recipient email<input type="email" required value={recipient} onChange={e=>setRecipient(e.target.value)} placeholder="hr@company.com"/></label>
+          <label>Subject<input value={mailSubject} onChange={e=>setMailSubject(e.target.value)}/></label>
+          <label>Message<textarea rows={6} value={mailBody} onChange={e=>setMailBody(e.target.value)}/></label>
+          <button className="jp-primary-button" disabled={busy==="send"||!connected} onClick={()=>void sendApplicationEmail()}><Mail size={15}/>{busy==="send"?"Sending…":"Review and send with resume"}</button>
+          <p style={{fontSize:11,color:"#9da7c1"}}>If Gmail was connected before send permission was added, disconnect and reconnect it, then approve the updated Google consent screen. Automatic background sending is disabled.</p>
+        </div>
       </div>
       <div className="jp-email-grid">
         <div className="jp-panel"><div className="jp-panel-heading"><div><h3>Detected job leads</h3><p>{leads.length} messages identified from your inbox</p></div><BriefcaseBusiness/></div>
