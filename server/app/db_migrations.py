@@ -1,0 +1,30 @@
+"""Small additive migrations for existing installations.
+
+These migrations only add nullable profile-reference columns. Existing user data is preserved.
+"""
+from sqlalchemy import inspect, text
+
+from app.db import engine
+
+
+def run_additive_migrations():
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    statements = {
+        "resume_documents": [
+            ("career_profile_id", "INTEGER"),
+        ],
+        "job_applications": [
+            ("career_profile_id", "INTEGER"),
+            ("resume_document_id", "INTEGER"),
+        ],
+    }
+    with engine.begin() as connection:
+        for table, columns in statements.items():
+            if table not in tables:
+                continue
+            existing = {column["name"] for column in inspect(connection).get_columns(table)}
+            for name, sql_type in columns:
+                if name not in existing:
+                    connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {sql_type}"))
+            connection.execute(text(f"CREATE INDEX IF NOT EXISTS ix_{table}_career_profile_id ON {table} (career_profile_id)"))
