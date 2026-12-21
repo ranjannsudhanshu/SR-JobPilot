@@ -54,9 +54,9 @@ def run_agent_cycle():
                     for profile in profiles:
                         resume = db.query(ResumeDocument).filter_by(user_id=user_id, career_profile_id=profile.id).order_by(ResumeDocument.uploaded_at.desc()).first()
                         skills_text = (profile.skills or "") or (resume.extracted_text if resume else "")
-                        skills = [x.strip() for x in skills_text.replace("\\n", ",").split(",") if len(x.strip()) > 1]
+                        skills = [x.strip() for x in skills_text.replace("\n", ",").split(",") if len(x.strip()) > 1]
                         result = asyncio.run(discover_jobs(
-                            search=(profile.preferred_roles or "").replace("\\n", " ").strip(),
+                            search=(profile.preferred_roles or "").replace("\n", " ").strip(),
                             category="all",
                             location=profile.preferred_location or "",
                             remote=True if (profile.work_mode or "").lower() == "remote" or "remote" in (profile.preferred_job_type or "").lower() else None,
