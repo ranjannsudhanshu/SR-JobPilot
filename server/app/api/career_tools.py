@@ -162,3 +162,60 @@ def scam_check(payload: dict = Body(...), current_user: User = Depends(get_curre
     if not reasons:
         reasons.append("No common high-risk wording was detected. This does not prove the employer or vacancy is legitimate.")
     return {"success": True, "risk_score": score, "risk_level": level, "warning_signs": reasons, "checks": ["Verify the vacancy on the employer's official careers page.", "Never pay an employer or recruiter to apply or receive an offer.", "Check the sender's domain and independently contact the company if unsure."], "disclaimer": "Heuristic screening only; it cannot confirm that a job or recruiter is genuine."}
+
+
+
+@router.post("/interview/evaluate")
+def evaluate_interview_answer(payload: dict = Body(...), current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    profile = get_profile(db, current_user.id, payload.get("profile_id"))
+    question = str(payload.get("question") or "").strip()
+    answer = str(payload.get("answer") or "").strip()
+    if len(question) < 8:
+        raise HTTPException(422, "Provide the interview question you are answering.")
+    if len(answer) < 30:
+        raise HTTPException(422, "Answer must contain at least 30 characters for useful feedback.")
+    words = re.findall(r"\b[\w+#.-]+\b", answer)
+    lower = answer.lower()
+    evidence_terms = ("built", "created", "developed", "implemented", "tested", "measured", "improved", "resolved", "designed", "deployed", "analyzed", "reduced", "increased")
+    action_count = sum(1 for term in evidence_terms if term in lower)
+    has_result = bool(re.search(r"\b(\d+%?|\d+\s+(users|requests|records|hours|days)|result|outcome|impact)\b", lower))
+    has_context = any(term in lower for term in ("project", "team", "during", "when", "because", "problem", "challenge"))
+    length_score = 20 if 70 <= len(words) <= 220 else 12 if len(words) >= 35 else 5
+    structure_score = 20 if has_context else 8
+    evidence_score = min(30, action_count * 6)
+    outcome_score = 20 if has_result else 5
+    clarity_score = 10 if len(words) >= 45 and answer.count(".") >= 1 else 5
+    total = min(100, length_score + structure_score + evidence_score + outcome_score + clarity_score)
+    improvements = []
+    if not has_context:
+        improvements.append("Explain the situation or challenge before describing your action.")
+    if action_count < 2:
+        improvements.append("Use specific action verbs and clarify exactly what you personally did.")
+    if not has_result:
+        improvements.append("Add a truthful result, measurement, learning or outcome. Do not invent numbers.")
+    if len(words) < 70:
+        improvements.append("Add relevant detail; a concise STAR response usually needs context, action and result.")
+    if len(words) > 220:
+        improvements.append("Shorten the answer and keep only details that support the question.")
+    if not improvements:
+        improvements.append("Good structure detected. Practice delivering it naturally and be ready for follow-up questions.")
+    return {
+        "success": True,
+        "profile_id": profile.id,
+        "question": question,
+        "word_count": len(words),
+        "practice_score": total,
+        "rubric": {
+            "context_and_structure": structure_score,
+            "specific_actions": evidence_score,
+            "result_and_impact": outcome_score,
+            "clarity_and_length": length_score + clarity_score,
+        },
+        "strengths": [x for x, ok in [
+            ("Provides context", has_context),
+            ("Uses concrete action verbs", action_count >= 2),
+            ("Mentions a result or measurable impact", has_result),
+        ] if ok],
+        "improvements": improvements,
+        "method": "Transparent rule-based practice rubric, not an AI hiring assessment. Review feedback and keep all examples truthful."
+    }
