@@ -1,7 +1,8 @@
 
 import { useEffect, useMemo, useState } from "react";
+import EmailAutomation from "./EmailAutomation";
 import {
-  Activity, ArrowUpRight, Bell, Bookmark, BriefcaseBusiness,
+  Activity, ArrowUpRight, Bell, Bookmark, BriefcaseBusiness, Mail,
   Building2, Check, ChevronDown, FileText, Filter, Globe2,
   LayoutDashboard, MapPin, Menu, MessageSquare, Search,
   Settings, ShieldCheck, Sparkles, Target, TrendingUp,
@@ -29,6 +30,7 @@ type Page =
   | "Discover Jobs"
   | "Saved Jobs"
   | "Applications"
+  | "Email Automation"
   | "Resume Studio"
   | "Interview Coach"
   | "Career Insights"
@@ -42,6 +44,7 @@ const navGroups = [
       { name: "Discover Jobs" as Page, icon: Search },
       { name: "Saved Jobs" as Page, icon: Bookmark },
       { name: "Applications" as Page, icon: BriefcaseBusiness },
+      { name: "Email Automation" as Page, icon: Mail },
     ],
   },
   {
@@ -387,6 +390,8 @@ function App() {
           {page === "Applications" && (
             <SimpleJobPage title="Application tracker" subtitle="Your locally tracked opportunities. Marking a job here does not submit an application." jobs={appliedJobs} saved={saved} applied={applied} onSave={toggleSaved} onApply={markApplied} emptyTitle="Your tracker is waiting" emptyText="When you decide to apply, mark a listing as applied to keep track of it here." />
           )}
+
+          {page === "Email Automation" && <EmailAutomation />}
 
           {page === "Resume Studio" && (
             <ToolPlaceholder icon={<FileText size={28} />} eyebrow="RESUME WORKSPACE" title="Build a stronger resume." text="Prepare your resume for cybersecurity, network security and software development opportunities." features={["Upload and review your current resume", "Create role-specific resume versions", "Improve project and experience descriptions", "Check important job keywords"]} action="Resume analysis is not connected yet." />
