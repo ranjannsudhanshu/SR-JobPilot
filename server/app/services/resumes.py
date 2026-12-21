@@ -26,10 +26,13 @@ def sanitize_resume_filename(filename: str | None) -> str:
     safe_name = normalized.rsplit("/", 1)[-1].strip()
     if not safe_name or safe_name in {".", ".."}:
         raise HTTPException(400, "Please select a resume file.")
-    safe_name = re.sub(r"[\\x00-\\x1f\\x7f]", "", safe_name)
+    safe_name = re.sub(r"[\x00-\x1f\x7f]", "", safe_name)
     if not safe_name or safe_name in {".", ".."}:
         raise HTTPException(400, "Please select a valid resume filename.")
-    return safe_name[:255]
+    suffix = Path(safe_name).suffix
+    if len(safe_name) > 255:
+        safe_name = safe_name[:255 - len(suffix)] + suffix
+    return safe_name
 
 
 def probe_upload_storage(upload_dir: Path | None = None) -> bool:
