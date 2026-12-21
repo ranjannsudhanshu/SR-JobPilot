@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from fastapi import APIRouter, Body, Depends, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.api.auth import get_current_user
@@ -194,6 +195,28 @@ def reassign_resume_profile(resume_id: int, payload: dict = Body(...), current_u
     document.career_profile_id = profile.id
     db.commit()
     return {"success": True, "resume_id": document.id, "career_profile_id": profile.id, "profile_name": profile.profile_name}
+
+
+
+@router.get("/{resume_id}/download")
+def download_resume(resume_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Download only a resume owned by the authenticated user."""
+    document = db.query(ResumeDocument).filter_by(id=resume_id, user_id=current_user.id).first()
+    if not document:
+        raise HTTPException(404, "Resume not found.")
+    path = resolve_resume_path(current_user.id, document.file_path)
+    if not path.is_file():
+        raise HTTPException(404, "Resume file is no longer available. Please upload it again.")
+    media_types = {
+        "pdf": "application/pdf",
+        "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    }
+    return FileResponse(
+        path=path,
+        media_type=media_types.get(document.file_type, "application/octet-stream"),
+        filename=Path(document.original_filename).name,
+        headers={"Cache-Control": "private, no-store"},
+    )
 
 
 @router.delete("/{resume_id}")

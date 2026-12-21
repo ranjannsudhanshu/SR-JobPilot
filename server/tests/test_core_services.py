@@ -151,3 +151,22 @@ def test_provider_failure_classification_is_safe_and_actionable():
     assert _provider_error_code(httpx.HTTPStatusError("private body", request=request, response=response)) == "http_429"
     assert _provider_error_code(httpx.ConnectError("private host detail")) == "network_error"
     assert _provider_error_code(ValueError("private response body")) == "invalid_response"
+
+
+def test_resume_path_rejects_symlink_escape(tmp_path, monkeypatch):
+    import app.services.resumes as resume_service
+
+    monkeypatch.setattr(resume_service, "UPLOAD_DIR", tmp_path / "resumes")
+    user_folder = tmp_path / "resumes" / "user_7"
+    user_folder.mkdir(parents=True)
+    outside_file = tmp_path / "outside.pdf"
+    outside_file.write_bytes(b"private")
+    link = user_folder / "linked.pdf"
+    try:
+        link.symlink_to(outside_file)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlinks are not available in this environment.")
+
+    with pytest.raises(HTTPException) as escaped:
+        resume_service.resolve_resume_path(7, str(link))
+    assert escaped.value.status_code == 400
