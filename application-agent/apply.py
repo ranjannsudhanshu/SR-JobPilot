@@ -91,6 +91,15 @@ def run(package_path: Path):
         page = browser.new_page()
         page.goto(target, wait_until="domcontentloaded", timeout=60000)
         page.wait_for_timeout(1500)
+        final_host = (urlparse(page.url).hostname or "").lower().rstrip(".")
+        allowed_roots = {
+            "Greenhouse": ("boards.greenhouse.io", "job-boards.greenhouse.io"),
+            "Lever": ("jobs.lever.co",),
+            "Ashby": ("jobs.ashbyhq.com",),
+        }[package["application"]["ats_platform"]]
+        if not any(final_host == root or final_host.endswith("." + root) for root in allowed_roots):
+            browser.close()
+            raise ValueError("The employer page redirected outside the supported ATS host. No candidate data was filled.")
 
         # Upload only to visible file inputs whose surrounding label indicates a resume/CV.
         file_inputs = page.locator('input[type="file"]')
