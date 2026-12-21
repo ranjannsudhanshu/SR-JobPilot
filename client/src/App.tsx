@@ -102,6 +102,8 @@ function Dashboard() {
   const { token, user, signOut } = useAuth();
   const [page, setPage] = useState<Page>("Overview");
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [profileOptions, setProfileOptions] = useState<{id:number;profile_name:string;is_default:boolean}[]>([]);
+  const [activeProfileId, setActiveProfileId] = useState<number | "">("");
   const [saved, setSaved] = useState<string[]>([]);
   const [applied, setApplied] = useState<string[]>([]);
   const [search, setSearch] = useState("");
@@ -117,7 +119,8 @@ function Dashboard() {
     setLoading(true);
     setError("");
     try {
-      const response = await fetch(`${API}/api/jobs/recommended?page=1`, { headers: { Authorization: `Bearer ${token}` } });
+      const profileQuery = activeProfileId ? `&profile_id=${activeProfileId}` : "";
+      const response = await fetch(`${API}/api/jobs/recommended?page=1${profileQuery}`, { headers: { Authorization: `Bearer ${token}` } });
       if (!response.ok) {
         throw new Error(`Job service returned ${response.status}`);
       }
@@ -139,8 +142,13 @@ function Dashboard() {
   }
 
   useEffect(() => {
-    loadJobs();
+    fetch(`${API}/api/career-profiles/`, { headers: { Authorization: `Bearer ${token}` } })
+      .then(response => response.json())
+      .then(data => { const rows = data.profiles || []; setProfileOptions(rows); setActiveProfileId(current => current || rows.find((p:any) => p.is_default)?.id || rows[0]?.id || ""); })
+      .catch(() => setProfileOptions([]));
   }, [token]);
+
+  useEffect(() => { loadJobs(); }, [token, activeProfileId]);
 
   const filteredJobs = useMemo(() => {
     return jobs.filter((job) => {
@@ -276,6 +284,9 @@ function Dashboard() {
             </div>
           </div>
           <div className="jp-top-actions">
+            {profileOptions.length > 0 && <select aria-label="Active career profile" title="Jobs are matched against this profile" value={activeProfileId} onChange={event => setActiveProfileId(Number(event.target.value))} style={{ maxWidth: 190, background: "#151a2b", color: "#d9d8ed", border: "1px solid rgba(155,164,210,.2)", borderRadius: 8, padding: "8px 9px", fontSize: 10 }}>
+              {profileOptions.map(profile => <option key={profile.id} value={profile.id}>{profile.profile_name}{profile.is_default ? " · Default" : ""}</option>)}
+            </select>}
             <div className={`jp-status ${apiOnline ? "online" : "offline"}`}>
               <span /> {apiOnline ? "Live service connected" : "Service offline"}
             </div>
