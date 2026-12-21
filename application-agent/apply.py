@@ -26,7 +26,7 @@ def safe_target(package):
     url = application["application_url"]
     parsed = urlparse(url)
     host = (parsed.hostname or "").lower().rstrip(".")
-    if parsed.scheme != "https" or host != application["allowed_hostname"]:
+    if parsed.scheme != "https" or host != application["allowed_hostname"] or parsed.port not in (None, 443) or parsed.username or parsed.password:
         raise ValueError("Application URL host does not match the approved autofill package.")
     allowed = {
         "Greenhouse": ("boards.greenhouse.io", "job-boards.greenhouse.io"),
@@ -76,8 +76,16 @@ def run(package_path: Path):
     target = safe_target(package)
     resume = package["resume"]
     resume_suffix = Path(resume["filename"]).suffix.lower()
+    if resume_suffix not in {".pdf", ".docx"} or resume["mime_type"] not in {
+        "application/pdf",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    }:
+        raise ValueError("The package does not contain a supported PDF or DOCX resume.")
+    resume_bytes = base64.b64decode(resume["base64"], validate=True)
+    if not resume_bytes or len(resume_bytes) > 5 * 1024 * 1024:
+        raise ValueError("The resume is empty or exceeds the 5 MB limit.")
     resume_path = package_path.with_name(f"sr-jobpilot-resume-{package['application']['id']}{resume_suffix}")
-    resume_path.write_bytes(base64.b64decode(resume["base64"], validate=True))
+    resume_path.write_bytes(resume_bytes)
     candidate = package["candidate"]
     filled = []
     skipped = []
@@ -93,7 +101,8 @@ def run(package_path: Path):
             "Lever": ("jobs.lever.co",),
             "Ashby": ("jobs.ashbyhq.com",),
         }[package["application"]["ats_platform"]]
-        if not any(final_host == root or final_host.endswith("." + root) for root in allowed_roots):
+        final_url = urlparse(page.url)
+        if final_url.scheme != "https" or final_url.port not in (None, 443) or not any(final_host == root or final_host.endswith("." + root) for root in allowed_roots):
             browser.close()
             raise ValueError("The employer page redirected outside the supported ATS host. No candidate data was filled.")
 
