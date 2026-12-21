@@ -3,7 +3,7 @@ from urllib.parse import urlencode
 
 import httpx
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
@@ -161,6 +161,48 @@ def list_applications(current_user: User = Depends(get_current_user), db: Sessio
         "id": x.id, "company": x.company, "job_title": x.job_title, "application_url": x.application_url,
         "status": x.status, "notes": x.notes, "created_at": x.created_at, "updated_at": x.updated_at,
     } for x in rows]}
+
+
+@router.post("/applications", status_code=201)
+def create_application(payload: dict = Body(...), current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    company = str(payload.get("company", "")).strip()[:250]
+    job_title = str(payload.get("job_title", "")).strip()[:300]
+    if not company or not job_title:
+        raise HTTPException(422, "Company and job title are required.")
+    status = str(payload.get("status", "planning")).strip().lower()
+    allowed = {"planning", "needs_review", "approved_to_apply", "applied", "interview", "rejected", "offer", "withdrawn"}
+    if status not in allowed:
+        raise HTTPException(422, "Unsupported application status.")
+    application = JobApplication(
+        user_id=current_user.id, company=company, job_title=job_title,
+        application_url=(str(payload.get("application_url", "")).strip()[:1500] or None),
+        status=status, notes=(str(payload.get("notes", "")).strip()[:5000] or None),
+    )
+    db.add(application)
+    db.commit()
+    db.refresh(application)
+    return {"success": True, "application": {"id": application.id, "company": application.company, "job_title": application.job_title, "application_url": application.application_url, "status": application.status, "notes": application.notes, "created_at": application.created_at, "updated_at": application.updated_at}}
+
+
+@router.patch("/applications/{application_id}")
+def update_application(application_id: int, payload: dict = Body(...), current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    application = db.query(JobApplication).filter_by(id=application_id, user_id=current_user.id).first()
+    if not application:
+        raise HTTPException(404, "Application not found.")
+    if "status" in payload:
+        status = str(payload["status"]).strip().lower()
+        allowed = {"planning", "needs_review", "approved_to_apply", "applied", "interview", "rejected", "offer", "withdrawn"}
+        if status not in allowed:
+            raise HTTPException(422, "Unsupported application status.")
+        application.status = status
+    if "notes" in payload:
+        application.notes = str(payload["notes"]).strip()[:5000] or None
+    if "application_url" in payload:
+        application.application_url = str(payload["application_url"]).strip()[:1500] or None
+    application.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(application)
+    return {"success": True, "application": {"id": application.id, "status": application.status, "notes": application.notes, "updated_at": application.updated_at}}
 
 
 @router.post("/applications/{application_id}/approve")
