@@ -42,8 +42,9 @@ export default function ApplicationTracker() {
       const profileRows: Profile[] = profileData.profiles || [];
       const resumeRows: Resume[] = resumeData.resumes || [];
       setProfiles(profileRows); setResumes(resumeRows);
-      setSelectedProfileId(current => current || profileRows.find(p => p.is_default)?.id || profileRows[0]?.id || "");
-      setSelectedResumeId(current => current || resumeRows.find(r => r.career_profile_id === selectedProfileId)?.id || "");
+      const activeProfile = profileRows.find(p => p.id === selectedProfileId) || profileRows.find(p => p.is_default) || profileRows[0];
+      setSelectedProfileId(activeProfile?.id || "");
+      setSelectedResumeId(current => current || resumeRows.find(r => r.career_profile_id === activeProfile?.id)?.id || "");
       setError("");
     } catch (err) { setError(err instanceof Error ? err.message : "Application tracker unavailable."); }
   }, [token]);
