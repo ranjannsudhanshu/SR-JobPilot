@@ -181,7 +181,7 @@ def _normalize(item: dict, source: str) -> dict | None:
     # Public feeds are not fully consistent: reject malformed fields safely
     # instead of allowing one provider's unusual payload to fail its whole batch.
     safe_url = _safe_job_url(url)
-    if not isinstance(title, (str, int, float)) or not safe_url:
+    if not isinstance(title, (str, int, float)) or not str(title).strip() or not safe_url:
         return None
     if isinstance(location, dict):
         location = location.get("name")
