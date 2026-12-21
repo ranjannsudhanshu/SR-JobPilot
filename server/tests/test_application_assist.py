@@ -8,7 +8,8 @@ from app.services.application_assist import build_candidate_fields, detect_suppo
 @pytest.mark.parametrize(
     ("url", "expected"),
     [
-        ("https://boards.greenhouse.io/acme/jobs/123", "Greenhouse"),\n        ("https://job-boards.greenhouse.io/acme/jobs/123", "Greenhouse"),
+        ("https://boards.greenhouse.io/acme/jobs/123", "Greenhouse"),
+        ("https://job-boards.greenhouse.io/acme/jobs/123", "Greenhouse"),
         ("https://jobs.lever.co/acme/123", "Lever"),
         ("https://jobs.ashbyhq.com/acme/123", "Ashby"),
     ],
