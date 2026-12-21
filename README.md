@@ -7,11 +7,23 @@ SR JobPilot is an AI-assisted job discovery and application workspace built with
 - Multi-user registration, login and JWT-protected APIs.
 - Candidate profile and PDF/DOCX resume upload and text extraction.
 - Resume analysis that extracts candidate information for review.
-- Job discovery through the existing Arbeitnow feed, with search, category, location, remote and skill-match filters.
+- Public job discovery through Arbeitnow, Remotive and RemoteOK; optional operator-configured Greenhouse and Lever boards; search, category, location, remote and skill-match filters.
 - Gmail job-email intake using Google OAuth with read-only Gmail permission.
 - Job leads extracted from recent Gmail messages and stored per user.
-- Application preparation and a review queue with user-scoped records.
+- Application preparation, persistent saved jobs, follow-up reminders, user-scoped review queue and manual employer-confirmation recording.
+- Career helpers for heuristic ATS checks, skill-gap roadmaps, cover-letter templates, interview question generation, answer-practice rubric feedback and scam-warning screening.
 - Encrypted Gmail refresh-token storage using Fernet.
+
+## Optional Greenhouse and Lever job boards
+
+The public job-board APIs for Greenhouse and Lever can be enabled for specific employer boards without scraping login-protected sites. In `server/.env`, configure comma-separated board identifiers:
+
+```env
+GREENHOUSE_BOARDS=board_slug_one,board_slug_two
+LEVER_SITES=site_name_one,site_name_two
+```
+
+These identifiers are the public board slugs/site names used by the employer's official job board URL. Leave both values blank to use the three default public feeds only. Each configured board is fetched independently; an unavailable board is reported as temporarily unavailable and does not block other providers. This does not connect LinkedIn, Naukri, Indeed, Foundit or Internshala, and it does not provide application-submission credentials.
 
 ## Gmail job-intake setup
 
