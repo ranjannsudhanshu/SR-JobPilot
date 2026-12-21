@@ -170,7 +170,7 @@ function Dashboard() {
       .then(async response => { const data = await response.json(); if (!response.ok) throw new Error(data.detail || "Could not load saved jobs."); return data; })
       .then(data => {
         if (!active) return;
-        const rows = (data.jobs || []).map((row: any): Job => ({
+        const rows: Job[] = (data.jobs || []).map((row: any): Job => ({
           id: row.external_job_id, external_id: row.external_job_id, title: row.title,
           company: row.company, location: row.location || "Not specified", remote: false,
           description: "Saved opportunity. Open the original listing to review its latest details.",
