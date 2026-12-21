@@ -90,9 +90,18 @@ def get_profile(profile_id: int, current_user: User = Depends(get_current_user),
 @router.put("/{profile_id}")
 def update_profile(profile_id: int, payload: dict, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     profile = owned_profile(db, current_user.id, profile_id)
+    if "profile_name" in payload:
+        name = str(payload.get("profile_name") or "").strip()
+        if not name or len(name) > 120:
+            raise HTTPException(422, "Profile name is required (maximum 120 characters).")
+        duplicate = db.query(CareerProfile).filter(CareerProfile.user_id == current_user.id, CareerProfile.profile_name == name, CareerProfile.id != profile_id).first()
+        if duplicate:
+            raise HTTPException(409, "A profile with this name already exists.")
     for key, value in payload.items():
         if key in EDITABLE:
             setattr(profile, key, value)
+    if profile.salary_min is not None and profile.salary_max is not None and profile.salary_min > profile.salary_max:
+        raise HTTPException(422, "Minimum salary cannot be greater than maximum salary.")
     db.commit()
     db.refresh(profile)
     return {"success": True, "profile": serialize(profile)}
