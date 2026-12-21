@@ -5,6 +5,7 @@ These migrations only add nullable profile-reference columns. Existing user data
 from sqlalchemy import inspect, text
 
 from app.db import engine
+from app.core.config import settings
 
 
 def run_additive_migrations():
@@ -40,5 +41,9 @@ def run_additive_migrations():
             for name, sql_type in columns:
                 if name not in existing:
                     connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {sql_type}"))
+            if table == "users":
+                admin_emails = {value.strip().lower() for value in settings.admin_emails.split(",") if value.strip()}
+                for email in admin_emails:
+                    connection.execute(text("UPDATE users SET role = 'admin' WHERE lower(email) = :email"), {"email": email})
             if "career_profile_id" in {name for name, _ in columns}:
                 connection.execute(text(f"CREATE INDEX IF NOT EXISTS ix_{table}_career_profile_id ON {table} (career_profile_id)"))
