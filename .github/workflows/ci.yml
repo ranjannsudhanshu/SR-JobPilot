@@ -30,6 +30,8 @@ jobs:
           python -c "from app.worker import run_agent_cycle; print('cloud worker import OK')"
       - name: Compile local application agent
         run: python -m compileall -q application-agent
+      - name: Test local application submission policy
+        run: python -m unittest discover -s application-agent -p "test_*.py" -v
       - name: Run backend regression tests
         working-directory: server
         env:
