@@ -47,7 +47,7 @@ export default function ApplicationTracker() {
       setSelectedResumeId(current => current || resumeRows.find(r => r.career_profile_id === activeProfile?.id)?.id || "");
       setError("");
     } catch (err) { setError(err instanceof Error ? err.message : "Application tracker unavailable."); }
-  }, [token]);
+  }, [token, selectedProfileId]);
   useEffect(() => { void load(); }, [load]);
 
   async function addApplication(event: React.FormEvent<HTMLFormElement>) {
