@@ -125,17 +125,45 @@ Sincerely,
 def interview_questions(payload: dict = Body(...), current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     profile = get_profile(db, current_user.id, payload.get("profile_id"))
     role = str(payload.get("role") or profile.preferred_roles or profile.headline or "your target role").strip()
-    context = (profile.skills or "") + " " + str(payload.get("job_description") or "")
+    context = " ".join([profile.skills or "", profile.experience or "", profile.projects or "", str(payload.get("job_description") or "")])
     skills = normalized_skills(context)
-    technical = [f"Explain {skill} and describe a practical situation where you used it." for skill in skills[:8]]
+    role_lower = role.lower()
     questions = [
         {"category": "Introduction", "question": "Walk me through your background and the projects most relevant to this role."},
         {"category": "Motivation", "question": f"Why are you interested in the {role} role, and what do you know about this team?"},
-        {"category": "Projects", "question": "Describe one project, your individual contribution, the challenge and the measurable outcome."},
-        {"category": "Problem solving", "question": "Tell me about a technical problem you struggled with and how you diagnosed it."},
-        {"category": "Behavioral", "question": "Describe a time you received feedback and how you applied it."},
-    ] + [{"category": "Technical", "question": q} for q in technical]
-    return {"success": True, "profile_id": profile.id, "role": role, "questions": questions, "method": "Role and profile-based question prompts. Use them for practice; this is not a scored AI interview."}
+        {"category": "Projects", "question": "Choose one project: explain the problem, your individual contribution, the tools you used, the hardest issue and the result."},
+        {"category": "Problem solving", "question": "Tell me about a technical problem you struggled with, how you isolated the cause and what you learned."},
+        {"category": "Behavioral", "question": "Describe a time you received critical feedback and how you changed your approach."},
+    ]
+    if any(term in role_lower for term in ("cyber", "security", "soc", "penetration", "network")):
+        questions.extend([
+            {"category": "Cybersecurity", "question": "A SIEM raises an alert for repeated failed logins. How would you triage it, validate the source and decide whether to escalate?"},
+            {"category": "Cybersecurity", "question": "Explain the difference between IDS and IPS, and give a situation where each is useful."},
+            {"category": "Cybersecurity", "question": "How would you investigate a suspected phishing email while preserving useful evidence?"},
+            {"category": "Cybersecurity", "question": "What is the purpose of vulnerability severity scoring, and how would you prioritize remediation?"},
+            {"category": "Cybersecurity", "question": "Explain DNS resolution and describe how DNS abuse could appear in security monitoring."},
+        ])
+    if any(term in role_lower for term in ("software", "python", "developer", "backend", "frontend", "react", "full stack")):
+        questions.extend([
+            {"category": "Software engineering", "question": "How would you design and validate a REST API endpoint, including input validation and error handling?"},
+            {"category": "Software engineering", "question": "Explain how you would debug a slow database-backed feature and measure whether your fix helped."},
+            {"category": "Software engineering", "question": "How do you test a feature that depends on an external API which may fail or return incomplete data?"},
+            {"category": "Software engineering", "question": "Describe a Git merge conflict you encountered or might encounter and how you would resolve it safely."},
+        ])
+    questions.extend([{"category": "Your skills", "question": f"Explain {skill} and describe a real project, lab or task where you used it."} for skill in skills[:8]])
+    return {
+        "success": True,
+        "profile_id": profile.id,
+        "role": role,
+        "questions": questions,
+        "practice_plan": [
+            "Prepare a 60–90 second introduction linked to the target role.",
+            "Answer project questions using Situation, Task, Action and Result; keep every claim truthful.",
+            "For technical questions, explain the concept, give an example and mention one limitation.",
+            "Practice aloud and prepare one thoughtful question for the interviewer.",
+        ],
+        "method": "Role-specific question bank built from your profile and target role. It is practice material, not a scored AI interview.",
+    }
 
 
 @router.post("/scam-check")
@@ -172,6 +200,8 @@ def scam_check(payload: dict = Body(...), current_user: User = Depends(get_curre
                 score += 10; reasons.append("The link uses an unusually deep subdomain structure.")
     if re.search(r"whatsapp only|telegram only|dm on whatsapp|contact on telegram", text):
         score += 15; reasons.append("The recruiter asks to move the process to an informal messaging channel.")
+    if re.search(r"send (?:your )?(?:aadhaar|pan|passport|bank details|card number)|share (?:your )?(?:otp|one.time password|upi pin)", text):
+        score += 45; reasons.append("The message appears to request highly sensitive identity, banking or authentication information.")
     score = min(100, score)
     level = "high" if score >= 60 else "medium" if score >= 30 else "low"
     if not reasons:
