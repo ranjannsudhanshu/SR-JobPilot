@@ -49,6 +49,7 @@ def analyze_document(db: Session, current_user: User, document: ResumeDocument, 
     extracted["contact_name"] = extracted["contact"].get("name")
     extracted["contact_email"] = extracted["contact"].get("email")
     extracted["contact_phone"] = extracted["contact"].get("phone")
+    extracted["professional_links"] = "\\n".join(extracted["contact"].get("professional_links") or [])
     for target, source in field_map.items():
         value = extracted.get(source)
         if isinstance(value, list):
