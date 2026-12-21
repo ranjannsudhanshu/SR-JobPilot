@@ -31,6 +31,7 @@ type Job = {
   posted_at?: string | null;
   match_score: number;
   agent_discovered?: boolean;
+  external_id?: string;
 };
 
 type Page =
@@ -107,6 +108,8 @@ function Dashboard() {
   const [profileOptions, setProfileOptions] = useState<{id:number;profile_name:string;is_default:boolean}[]>([]);
   const [activeProfileId, setActiveProfileId] = useState<number | "">("");
   const [saved, setSaved] = useState<string[]>([]);
+  const [savedJobs, setSavedJobs] = useState<Job[]>([]);
+  const [savedRecordIds, setSavedRecordIds] = useState<Record<string, number>>({});
   const [applied, setApplied] = useState<string[]>([]);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("all");
@@ -158,6 +161,27 @@ function Dashboard() {
 
   useEffect(() => { loadJobs(); }, [token, activeProfileId]);
 
+  useEffect(() => {
+    let active = true;
+    fetch(`${API}/api/account/saved-jobs`, { headers: { Authorization: `Bearer ${token}` } })
+      .then(async response => { const data = await response.json(); if (!response.ok) throw new Error(data.detail || "Could not load saved jobs."); return data; })
+      .then(data => {
+        if (!active) return;
+        const rows = (data.jobs || []).map((row: any): Job => ({
+          id: row.external_job_id, external_id: row.external_job_id, title: row.title,
+          company: row.company, location: row.location || "Not specified", remote: false,
+          description: "Saved opportunity. Open the original listing to review its latest details.",
+          tags: [], job_types: [], url: row.job_url, source: row.job_source,
+          match_score: 0,
+        }));
+        setSavedJobs(rows);
+        setSaved(rows.map(job => job.id));
+        setSavedRecordIds(Object.fromEntries((data.jobs || []).map((row: any) => [row.external_job_id, row.id])));
+      })
+      .catch(() => { if (active) setSavedJobs([]); });
+    return () => { active = false; };
+  }, [token]);
+
   const filteredJobs = useMemo(() => {
     return jobs.filter((job) => {
       const text = [
@@ -181,15 +205,37 @@ function Dashboard() {
     });
   }, [jobs, search, category, remoteOnly]);
 
-  const savedJobs = jobs.filter((job) => saved.includes(job.id));
   const appliedJobs = jobs.filter((job) => applied.includes(job.id));
 
-  function toggleSaved(id: string) {
-    setSaved((previous) =>
-      previous.includes(id)
-        ? previous.filter((item) => item !== id)
-        : [...previous, id]
-    );
+  async function toggleSaved(id: string) {
+    const isSaved = saved.includes(id);
+    try {
+      if (isSaved) {
+        const recordId = savedRecordIds[id];
+        if (!recordId) throw new Error("Saved job record not found. Refresh the page and try again.");
+        const response = await fetch(`${API}/api/account/saved-jobs/${recordId}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Could not remove saved job.");
+        setSaved(previous => previous.filter(item => item !== id));
+        setSavedJobs(previous => previous.filter(job => job.id !== id));
+        setSavedRecordIds(previous => { const next = { ...previous }; delete next[id]; return next; });
+      } else {
+        const job = jobs.find(item => item.id === id);
+        if (!job) throw new Error("Job details are unavailable. Refresh listings and try again.");
+        const response = await fetch(`${API}/api/account/saved-jobs`, {
+          method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ job_source: job.source, external_job_id: job.external_id || job.id, title: job.title, company: job.company, location: job.location, job_url: job.url })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Could not save this job.");
+        const key = job.external_id || job.id;
+        setSaved(previous => previous.includes(key) ? previous : [...previous, key]);
+        setSavedRecordIds(previous => ({ ...previous, [key]: data.id }));
+        setSavedJobs(previous => previous.some(item => item.id === key) ? previous : [{ ...job, id: key }, ...previous]);
+      }
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : "Saved jobs could not be updated.");
+    }
   }
 
   async function markApplied(id: string) {
@@ -459,8 +505,8 @@ function Dashboard() {
               <div className="jp-setting-row"><div><strong>Profile</strong><span>{user.full_name} · {user.email}</span></div><span className="jp-setting-tag">Job seeker</span></div>
               <div className="jp-setting-row"><div><strong>Backend API</strong><span>{API}</span></div><span className={`jp-setting-tag ${apiOnline ? "good" : "bad"}`}>{apiOnline ? "Connected" : "Offline"}</span></div>
               <div className="jp-setting-row"><div><strong>Job data providers</strong><span>Arbeitnow, Remotive and RemoteOK public feeds</span></div><span className="jp-setting-tag">Multi-source</span></div>
-              <div className="jp-setting-row"><div><strong>Saved opportunities</strong><span>{saved.length} saved in this browser session</span></div></div>
-              <div className="jp-setting-row"><div><strong>Tracked applications</strong><span>{applied.length} marked in this browser session</span></div></div>
+              <div className="jp-setting-row"><div><strong>Saved opportunities</strong><span>{saved.length} saved to your account and synced across sessions</span></div></div>
+              <div className="jp-setting-row"><div><strong>Tracked applications</strong><span>{applied.length} currently matched in this job feed</span></div></div>
               <button className="jp-primary-button" onClick={() => { setRefreshing(true); loadJobs(); }}><RefreshCw size={16} /> Test and refresh connection</button>
             </section>
             </>
