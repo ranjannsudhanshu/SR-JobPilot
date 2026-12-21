@@ -27,6 +27,7 @@ from app.models.reporting import HRMessage
 router = APIRouter(prefix="/api/automation", tags=["Email job automation"])
 GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
+GMAIL_API = "https://gmail.googleapis.com/gmail/v1/users/me"
 GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send"
 
 
@@ -104,7 +105,7 @@ async def send_application_email(payload: dict = Body(...), current_user: User =
     recipient = str(payload.get("recipient") or "").strip()
     subject = str(payload.get("subject") or "").strip()[:250]
     body = str(payload.get("body") or "").strip()
-    if not re.fullmatch(r"[^@\\s]+@[^@\\s]+\\.[^@\\s]+", recipient):
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", recipient):
         raise HTTPException(422, "Enter a valid recipient email address.")
     if not subject or not body:
         raise HTTPException(422, "Email subject and message are required.")
