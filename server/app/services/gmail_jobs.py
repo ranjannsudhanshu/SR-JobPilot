@@ -159,3 +159,77 @@ async def scan_gmail_jobs(db: Session, connection: GmailConnection, user_id: int
             created += 1
         db.commit()
     return {"success": True, "emails_inspected": inspected, "new_job_leads": created}
+
+
+def classify_hr_message(subject: str, body: str) -> str | None:
+    text = f"{subject} {body}".lower()
+    interview_terms = ("interview invitation", "schedule an interview", "interview availability", "technical interview", "interview round", "we would like to meet")
+    rejection_terms = ("unfortunately", "not be moving forward", "other candidates", "not selected", "regret to inform")
+    reply_terms = ("application received", "application update", "thank you for applying", "your application", "shortlisted", "next steps", "recruiter")
+    if any(term in text for term in interview_terms):
+        return "interview"
+    if any(term in text for term in rejection_terms):
+        return "rejection"
+    if any(term in text for term in reply_terms):
+        return "hr_reply"
+    return None
+
+
+async def scan_gmail_hr_messages(db: Session, connection: GmailConnection, user_id: int) -> dict:
+    from app.models.reporting import HRMessage
+
+    if not settings.gmail_client_id or not settings.gmail_client_secret:
+        raise HTTPException(503, "Set Gmail OAuth client ID and secret before scanning.")
+    refresh_token = decrypt_refresh_token(connection.refresh_token_encrypted)
+    async with httpx.AsyncClient(timeout=25) as client:
+        token_response = await client.post(GOOGLE_TOKEN_URL, data={
+            "client_id": settings.gmail_client_id,
+            "client_secret": settings.gmail_client_secret,
+            "refresh_token": refresh_token,
+            "grant_type": "refresh_token",
+        })
+        if token_response.is_error:
+            raise HTTPException(502, "Google token refresh failed. Reconnect Gmail.")
+        access_token = token_response.json().get("access_token")
+        if not access_token:
+            raise HTTPException(502, "Google did not return an access token.")
+        headers = {"Authorization": f"Bearer {access_token}"}
+        query = 'newer_than:30d -from:me {interview shortlisted "application received" "thank you for applying" "application update" recruiter}'
+        listing = await client.get(f"{GMAIL_API}/messages", headers=headers, params={"q": query, "maxResults": 50})
+        if listing.is_error:
+            raise HTTPException(502, "Gmail HR replies could not be searched.")
+        created = 0
+        inspected = 0
+        for item in listing.json().get("messages", []):
+            message_id = item.get("id")
+            if not message_id:
+                continue
+            if db.query(HRMessage).filter_by(user_id=user_id, gmail_message_id=message_id).first():
+                continue
+            response = await client.get(f"{GMAIL_API}/messages/{message_id}", headers=headers, params={"format": "full"})
+            if response.is_error:
+                continue
+            data = response.json()
+            payload = data.get("payload") or {}
+            headers_list = payload.get("headers") or []
+            subject = _header(headers_list, "Subject")
+            sender = _header(headers_list, "From")
+            body = message_text(payload)
+            category = classify_hr_message(subject, body)
+            inspected += 1
+            if not category:
+                continue
+            internal_date = data.get("internalDate")
+            received_at = datetime.fromtimestamp(int(internal_date) / 1000, tz=timezone.utc) if internal_date else None
+            db.add(HRMessage(
+                user_id=user_id,
+                gmail_message_id=message_id,
+                sender=sender[:255],
+                subject=subject[:500],
+                snippet=(body[:1500] or data.get("snippet", ""))[:1500],
+                category=category,
+                received_at=received_at,
+            ))
+            created += 1
+        db.commit()
+    return {"success": True, "emails_inspected": inspected, "new_hr_messages": created}
