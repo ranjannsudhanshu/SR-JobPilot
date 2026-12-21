@@ -1,0 +1,84 @@
+
+import io
+import re
+import uuid
+import zipfile
+from pathlib import Path
+
+from docx import Document
+from fastapi import HTTPException
+from pypdf import PdfReader
+
+MAX_FILE_SIZE = 5 * 1024 * 1024
+MAX_PDF_PAGES = 30
+
+UPLOAD_DIR = Path(__file__).resolve().parents[2] / "uploads" / "resumes"
+
+
+def extract_resume_text(filename: str, content: bytes) -> tuple[str, str]:
+    extension = Path(filename).suffix.lower()
+
+    if extension == ".pdf":
+        if not content.startswith(b"%PDF-"):
+            raise HTTPException(400, "Invalid PDF file.")
+
+        try:
+            reader = PdfReader(io.BytesIO(content), strict=True)
+
+            if reader.is_encrypted:
+                raise HTTPException(400, "Password-protected PDFs are not supported.")
+
+            if len(reader.pages) > MAX_PDF_PAGES:
+                raise HTTPException(400, "PDF cannot exceed 30 pages.")
+
+            text = "\n".join(
+                page.extract_text() or "" for page in reader.pages
+            )
+            file_type = "pdf"
+
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(400, "Could not read this PDF.")
+
+    elif extension == ".docx":
+        if not zipfile.is_zipfile(io.BytesIO(content)):
+            raise HTTPException(400, "Invalid DOCX file.")
+
+        try:
+            document = Document(io.BytesIO(content))
+            parts = [p.text for p in document.paragraphs]
+
+            for table in document.tables:
+                for row in table.rows:
+                    parts.append(" | ".join(cell.text for cell in row.cells))
+
+            text = "\n".join(parts)
+            file_type = "docx"
+
+        except Exception:
+            raise HTTPException(400, "Could not read this DOCX file.")
+
+    else:
+        raise HTTPException(415, "Only PDF and DOCX files are supported.")
+
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+
+    if len(text) < 30:
+        raise HTTPException(
+            422,
+            "No readable text found. Scanned PDFs may need OCR support.",
+        )
+
+    return text[:200_000], file_type
+
+
+def save_resume(user_id: int, extension: str, content: bytes) -> tuple[str, str]:
+    stored_filename = f"{uuid.uuid4().hex}.{extension}"
+    user_folder = UPLOAD_DIR / f"user_{user_id}"
+    user_folder.mkdir(parents=True, exist_ok=True)
+
+    file_path = user_folder / stored_filename
+    file_path.write_bytes(content)
+
+    return stored_filename, str(file_path)
