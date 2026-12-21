@@ -5,7 +5,7 @@ from app.api.auth import get_current_user
 from app.db import get_db
 from app.models.career_profile import CareerProfile
 from app.models.resume import ResumeDocument
-from app.models.user import User
+from app.models.user import User, CandidateProfile
 
 router = APIRouter(prefix="/api/career-profiles", tags=["Career Profiles"])
 
@@ -38,7 +38,14 @@ def ensure_default_profile(db: Session, user: User):
     if profile:
         return profile
     profile = CareerProfile(user_id=user.id, profile_name="Primary Career Profile", is_default=True)
+    legacy = db.query(CandidateProfile).filter_by(user_id=user.id).first()
+    if legacy:
+        for field in ("headline", "education", "skills", "experience", "projects", "preferred_location", "preferred_job_type"):
+            setattr(profile, field, getattr(legacy, field, None))
     db.add(profile)
+    db.flush()
+    # Preserve existing resumes and associate unlinked documents with the migrated primary profile.
+    db.query(ResumeDocument).filter_by(user_id=user.id, career_profile_id=None).update({"career_profile_id": profile.id})
     db.commit()
     db.refresh(profile)
     return profile
@@ -49,6 +56,9 @@ def list_profiles(current_user: User = Depends(get_current_user), db: Session = 
     rows = db.query(CareerProfile).filter_by(user_id=current_user.id).order_by(CareerProfile.is_default.desc(), CareerProfile.created_at.asc()).all()
     if not rows:
         rows = [ensure_default_profile(db, current_user)]
+    else:
+        db.query(ResumeDocument).filter_by(user_id=current_user.id, career_profile_id=None).update({"career_profile_id": rows[0].id})
+        db.commit()
     return {"success": True, "profiles": [serialize(row) for row in rows]}
 
 
