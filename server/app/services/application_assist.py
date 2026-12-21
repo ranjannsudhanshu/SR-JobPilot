@@ -36,7 +36,6 @@ def build_candidate_fields(profile) -> dict[str, str]:
         "projects": profile.projects,
         "certifications": profile.certifications,
         "languages": profile.languages,
-        "location": profile.preferred_location,
         "linkedin": None,
         "portfolio": None,
         "website": None,
