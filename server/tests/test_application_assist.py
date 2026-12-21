@@ -27,6 +27,8 @@ def test_detect_supported_ats(url, expected):
         "https://boards.greenhouse.io.evil.example/jobs/123",
         "https://user:pass@jobs.lever.co/acme/123",
         "https://example.com/jobs/123",
+        "https://boards.greenhouse.io:8443/acme/jobs/123",
+        "https://boards.greenhouse.io:bad/acme/jobs/123",
         "https://[invalid/jobs/123",
         "",
         None,
