@@ -141,7 +141,8 @@ def _normalize(item: dict, source: str) -> dict | None:
     elif source.startswith("Greenhouse:"):
         title, company = item.get("title"), item.get("company_name") or source.split(":", 1)[1]
         url = item.get("absolute_url")
-        location = ((item.get("location") or {}).get("name") or "Not specified")
+        raw_location = item.get("location")
+        location = (raw_location.get("name") if isinstance(raw_location, dict) else raw_location) or "Not specified"
         description = item.get("content", "")
         departments = item.get("departments") or []
         tags = [str(x.get("name")) for x in departments if isinstance(x, dict) and x.get("name")]
@@ -160,6 +161,8 @@ def _normalize(item: dict, source: str) -> dict | None:
         external_id, types = str(item.get("id") or url), [str(item.get("employmentType"))] if item.get("employmentType") else []
     elif source.startswith("Lever:"):
         categories = item.get("categories") or {}
+        if not isinstance(categories, dict):
+            categories = {}
         title, company = item.get("text"), item.get("company") or source.split(":", 1)[1]
         url = item.get("hostedUrl") or item.get("applyUrl")
         location = categories.get("location") or "Not specified"
@@ -175,19 +178,26 @@ def _normalize(item: dict, source: str) -> dict | None:
         remote, posted = True, _timestamp(item.get("date"))
         external_id, types = str(item.get("id") or url), []
 
+    # Public feeds are not fully consistent: reject malformed fields safely
+    # instead of allowing one provider's unusual payload to fail its whole batch.
     safe_url = _safe_job_url(url)
-    if not title or not safe_url:
+    if not isinstance(title, (str, int, float)) or not str(title).strip() or not safe_url:
         return None
+    if isinstance(location, dict):
+        location = location.get("name")
+    tags = tags if isinstance(tags, list) else ([tags] if isinstance(tags, str) else [])
+    types = types if isinstance(types, list) else ([types] if isinstance(types, str) else [])
+    description = description if isinstance(description, str) else ""
     return {
         "id": f"{source.lower()}:{external_id}",
         "external_id": str(external_id),
         "title": str(title).strip(),
         "company": str(company or "Company not listed").strip(),
         "location": str(location or "Not specified").strip(),
-        "remote": remote,
+        "remote": bool(remote),
         "description": clean_html(description)[:2400],
-        "tags": [str(x) for x in tags if x],
-        "job_types": types,
+        "tags": [str(x) for x in tags if isinstance(x, (str, int, float)) and str(x).strip()],
+        "job_types": [str(x) for x in types if isinstance(x, (str, int, float)) and str(x).strip()],
         "url": safe_url,
         "source": source,
         "posted_at": posted,
