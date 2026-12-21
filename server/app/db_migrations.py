@@ -32,4 +32,5 @@ def run_additive_migrations():
             for name, sql_type in columns:
                 if name not in existing:
                     connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {sql_type}"))
-            connection.execute(text(f"CREATE INDEX IF NOT EXISTS ix_{table}_career_profile_id ON {table} (career_profile_id)"))
+            if "career_profile_id" in {name for name, _ in columns}:
+                connection.execute(text(f"CREATE INDEX IF NOT EXISTS ix_{table}_career_profile_id ON {table} (career_profile_id)"))
