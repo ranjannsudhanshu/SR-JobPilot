@@ -6,7 +6,8 @@ const API = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8001";
 type Application = { id: number; company: string; job_title: string; application_url: string | null; status: string; source?: string; notes: string | null; career_profile_id?: number | null; resume_document_id?: number | null; created_at: string; updated_at: string };
 type Profile = { id: number; profile_name: string; is_default: boolean };
 type Resume = { id: number; filename: string; career_profile_id: number | null; profile_name?: string | null };
-const statuses = ["planning", "needs_review", "approved_to_apply", "applied", "interview", "rejected", "offer", "withdrawn"];\nconst filterStatuses = [...statuses, "submitted"];
+const statuses = ["planning", "needs_review", "applied", "interview", "rejected", "offer", "withdrawn"];
+const filterStatuses = [...statuses, "approved_to_apply", "submitted"];
 const label = (value: string) => value.replace(/_/g, " ").replace(/\b\w/g, (letter: string) => letter.toUpperCase());
 
 export default function ApplicationTracker() {
@@ -110,7 +111,22 @@ export default function ApplicationTracker() {
     }
   }
 
-  async function scheduleFollowUp(item: Application) {\n    const suggested = new Date(Date.now() + 7 * 86400000); suggested.setHours(10, 0, 0, 0);\n    const entered = window.prompt("Enter follow-up date and time (YYYY-MM-DDTHH:mm)", suggested.toISOString().slice(0, 16));\n    if (!entered) return;\n    const due = new Date(entered);\n    if (!Number.isFinite(due.getTime()) || due <= new Date()) { setError("Choose a valid future date and time."); return; }\n    setError(""); setMessage("");\n    try {\n      const response = await fetch(API + "/api/automation/applications/" + item.id + "/follow-up", { method: "POST", headers, body: JSON.stringify({ due_at: due.toISOString() }) });\n      const data = await response.json();\n      if (!response.ok) throw new Error(data.detail || "Could not create reminder.");\n      setMessage(data.message || "Follow-up reminder created.");\n    } catch (err) { setError(err instanceof Error ? err.message : "Could not create reminder."); }\n  }\n\n  async function updateStatus(id: number, nextStatus: string) {
+  async function scheduleFollowUp(item: Application) {
+    const suggested = new Date(Date.now() + 7 * 86400000); suggested.setHours(10, 0, 0, 0);
+    const entered = window.prompt("Enter follow-up date and time (YYYY-MM-DDTHH:mm)", suggested.toISOString().slice(0, 16));
+    if (!entered) return;
+    const due = new Date(entered);
+    if (!Number.isFinite(due.getTime()) || due <= new Date()) { setError("Choose a valid future date and time."); return; }
+    setError(""); setMessage("");
+    try {
+      const response = await fetch(API + "/api/automation/applications/" + item.id + "/follow-up", { method: "POST", headers, body: JSON.stringify({ due_at: due.toISOString() }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not create reminder.");
+      setMessage(data.message || "Follow-up reminder created.");
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not create reminder."); }
+  }
+
+  async function updateStatus(id: number, nextStatus: string) {
     setError(""); setMessage("");
     try {
       const response = await fetch(API + "/api/automation/applications/" + id, { method: "PATCH", headers, body: JSON.stringify({ status: nextStatus }) });
@@ -133,7 +149,7 @@ export default function ApplicationTracker() {
         <label style={{ fontSize: 11 }}>Career profile<select required value={selectedProfileId} onChange={e => { const id = Number(e.target.value); setSelectedProfileId(id); setSelectedResumeId(resumes.find(r => r.career_profile_id === id)?.id || ""); }} style={{ ...field, marginTop: 6 }}><option value="">Select profile</option>{profiles.map(p => <option key={p.id} value={p.id}>{p.profile_name}{p.is_default ? " · Default" : ""}</option>)}</select></label>
         <label style={{ fontSize: 11 }}>Resume to use<select value={selectedResumeId} onChange={e => setSelectedResumeId(e.target.value ? Number(e.target.value) : "")} style={{ ...field, marginTop: 6 }}><option value="">No resume linked</option>{resumes.filter(r => r.career_profile_id === selectedProfileId).map(r => <option key={r.id} value={r.id}>{r.filename}</option>)}</select></label>
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(190px,1fr))", gap: 10 }}><label style={{ fontSize: 11 }}>Company *<input required value={company} onChange={e => setCompany(e.target.value)} placeholder="Company name" style={{ ...field, marginTop: 6 }} /></label><label style={{ fontSize: 11 }}>Job role *<input required value={role} onChange={e => setRole(e.target.value)} placeholder="SOC Analyst Intern" style={{ ...field, marginTop: 6 }} /></label><label style={{ fontSize: 11 }}>Application URL<input value={url} onChange={e => setUrl(e.target.value)} placeholder="https://…" style={{ ...field, marginTop: 6 }} /></label><label style={{ fontSize: 11 }}>Current status<select value={status} onChange={e => setStatus(e.target.value)} style={{ ...field, marginTop: 6 }}>{statuses.filter(s => s !== "approved_to_apply").map(s => <option key={s} value={s}>{label(s)}</option>)}</select></label></div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(190px,1fr))", gap: 10 }}><label style={{ fontSize: 11 }}>Company *<input required value={company} onChange={e => setCompany(e.target.value)} placeholder="Company name" style={{ ...field, marginTop: 6 }} /></label><label style={{ fontSize: 11 }}>Job role *<input required value={role} onChange={e => setRole(e.target.value)} placeholder="SOC Analyst Intern" style={{ ...field, marginTop: 6 }} /></label><label style={{ fontSize: 11 }}>Application URL<input value={url} onChange={e => setUrl(e.target.value)} placeholder="https://…" style={{ ...field, marginTop: 6 }} /></label><label style={{ fontSize: 11 }}>Current status<select value={status} onChange={e => setStatus(e.target.value)} style={{ ...field, marginTop: 6 }}>{statuses.map(s => <option key={s} value={s}>{label(s)}</option>)}</select></label></div>
       <label style={{ fontSize: 11 }}>Notes / follow-up details<textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2} placeholder="Recruiter contact, next follow-up date, interview notes…" style={{ ...field, marginTop: 6, resize: "vertical" }} /></label>
       <button disabled={busy} style={{ justifySelf: "start", background: "#7558db", color: "white", border: 0, borderRadius: 8, padding: "10px 14px", cursor: "pointer" }}><Plus size={15} /> {busy ? "Adding…" : "Add to tracker"}</button>
     </form>

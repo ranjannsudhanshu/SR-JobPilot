@@ -280,9 +280,13 @@ def update_application(application_id: int, payload: dict = Body(...), current_u
         raise HTTPException(404, "Application not found.")
     if "status" in payload:
         status = str(payload["status"]).strip().lower()
-        allowed = {"planning", "needs_review", "approved_to_apply", "applied", "interview", "rejected", "offer", "withdrawn"}
+        allowed = {"planning", "needs_review", "applied", "interview", "rejected", "offer", "withdrawn"}
         if status not in allowed:
             raise HTTPException(422, "Unsupported application status.")
+        previous_status = application.status
+        if previous_status != status:
+            audit = f"Status changed: {previous_status} -> {status} ({datetime.now(timezone.utc).isoformat()})"
+            application.notes = ((application.notes or "") + "\n" + audit).strip()[-5000:]
         application.status = status
     if "notes" in payload:
         application.notes = str(payload["notes"]).strip()[:5000] or None
