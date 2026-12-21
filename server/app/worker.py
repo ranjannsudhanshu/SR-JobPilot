@@ -47,6 +47,7 @@ def run_agent_cycle():
                                 setattr(fallback, field, getattr(legacy, field, None))
                         db.add(fallback)
                         db.flush()
+                        db.query(ResumeDocument).filter_by(user_id=user_id, career_profile_id=None).update({"career_profile_id": fallback.id})
                         profiles = [fallback]
                     total_found = 0
                     for profile in profiles:
