@@ -50,6 +50,7 @@ def decode_part(data: str) -> str:
 
 def message_text(payload: dict) -> str:
     chunks: list[str] = []
+
     def walk(part: dict):
         mime = part.get("mimeType", "")
         body = decode_part((part.get("body") or {}).get("data", ""))
@@ -57,11 +58,12 @@ def message_text(payload: dict) -> str:
             chunks.append(body)
         for child in part.get("parts") or []:
             walk(child)
+
     walk(payload or {})
     raw = "\n".join(chunks)
-    raw = re.sub(r"(?is)<(script|style).*?>.*?</\\1>", " ", raw)
+    raw = re.sub(r"(?is)<(?:script|style).*?>.*?</(?:script|style)>", " ", raw)
     raw = re.sub(r"(?s)<[^>]+>", " ", raw)
-    return re.sub(r"\\s+", " ", html.unescape(raw)).strip()
+    return re.sub(r"\s+", " ", html.unescape(raw)).strip()
 
 
 def _header(headers: list[dict], name: str) -> str:
@@ -69,7 +71,7 @@ def _header(headers: list[dict], name: str) -> str:
 
 
 def _first_apply_url(text: str) -> str | None:
-    urls = re.findall(r"https?://[^\\s<>\\\"']+", text)
+    urls = re.findall(r"https?://[^\s<>\"']+", text)
     for url in urls:
         url = url.rstrip(").,;]")
         host = (urlparse(url).hostname or "").lower()
@@ -80,15 +82,19 @@ def _first_apply_url(text: str) -> str | None:
 
 
 def _candidate_title(subject: str, body: str) -> str:
-    for value in (subject, *re.findall(r"(?i)(?:role|position|opening|job title)[:\\s-]+([^|\\n.]{4,100})", body)):
-        value = re.sub(r"(?i)^(re:|fwd:|job alert:|new job:|application update:)+\\s*", "", value).strip()
+    candidates = [subject] + re.findall(
+        r"(?i)(?:role|position|opening|job title)[:\s-]+([^|\n.]{4,100})",
+        body,
+    )
+    for value in candidates:
+        value = re.sub(r"(?i)^(re:|fwd:|job alert:|new job:|application update:)+\s*", "", value).strip()
         if value and len(value) <= 300 and not re.search(r"(?i)newsletter|weekly digest|job alert", value):
             return value
     return "Job opportunity"
 
 
 def _candidate_company(sender: str, subject: str, body: str) -> str:
-    match = re.search(r"(?i)(?:at|from|company)\\s+([A-Z][A-Za-z0-9&., -]{1,70})", subject + " " + body)
+    match = re.search(r"(?i)(?:at|from|company)\s+([A-Z][A-Za-z0-9&., -]{1,70})", subject + " " + body)
     if match:
         return match.group(1).strip(" .,-")[:250]
     return sender.split("<")[0].strip().strip('"')[:250] or "Unknown company"
@@ -140,7 +146,7 @@ async def scan_gmail_jobs(db: Session, connection: GmailConnection, user_id: int
                 continue
             internal_date = data.get("internalDate")
             received_at = datetime.fromtimestamp(int(internal_date) / 1000, tz=timezone.utc) if internal_date else None
-            lead = JobLead(
+            db.add(JobLead(
                 user_id=user_id,
                 gmail_message_id=message_id,
                 sender=sender[:255],
@@ -149,8 +155,7 @@ async def scan_gmail_jobs(db: Session, connection: GmailConnection, user_id: int
                 job_title=_candidate_title(subject, body),
                 apply_url=_first_apply_url(body),
                 email_received_at=received_at,
-            )
-            db.add(lead)
+            ))
             created += 1
         db.commit()
     return {"success": True, "emails_inspected": inspected, "new_job_leads": created}
