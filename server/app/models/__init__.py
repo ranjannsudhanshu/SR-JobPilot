@@ -4,6 +4,7 @@ from app.models.automation import GmailConnection, JobLead, JobApplication
 from app.models.saved_job import SavedJob
 from app.models.reporting import HRMessage, JobDiscoveryRun, FollowUpTask
 from app.models.agent_settings import AgentSettings
+from app.models.career_profile import CareerProfile
 
 __all__ = [
     "User",
@@ -17,4 +18,5 @@ __all__ = [
     "JobDiscoveryRun",
     "FollowUpTask",
     "AgentSettings",
+    "CareerProfile",
 ]
