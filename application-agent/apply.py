@@ -1,0 +1,148 @@
+"""Local SR JobPilot application form assistant.
+
+Usage:
+  python apply.py path/to/autofill-package.json
+
+The agent opens a visible browser, fills conservative matching fields and uploads
+the selected resume. It deliberately never clicks Submit/Apply, accepts legal
+declarations, or interacts with CAPTCHA/OTP controls.
+"""
+import base64
+import json
+import re
+import sys
+from pathlib import Path
+from urllib.parse import urlparse
+
+from playwright.sync_api import sync_playwright
+
+
+PROTECTED_WORDS = re.compile(
+    r"captcha|one.?time|otp|password|authorize|authorization|consent|"
+    r"eligib|sponsor|visa|disabil|veteran|gender|race|ethnic|"
+    r"criminal|background.?check|terms|privacy|certif|agree|"
+    r"submit|apply now",
+    re.I,
+)
+
+
+def safe_target(package):
+    application = package["application"]
+    url = application["application_url"]
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if parsed.scheme != "https" or host != application["allowed_hostname"]:
+        raise ValueError("Application URL host does not match the approved autofill package.")
+    allowed = {
+        "Greenhouse": ("boards.greenhouse.io",),
+        "Lever": ("jobs.lever.co",),
+        "Ashby": ("jobs.ashbyhq.com",),
+    }
+    platform = application["ats_platform"]
+    if platform not in allowed or not any(host == root or host.endswith("." + root) for root in allowed[platform]):
+        raise ValueError("Unsupported ATS host. Refusing to open this URL.")
+    return url
+
+
+def field_value(metadata, candidate):
+    text = " ".join(str(metadata.get(key) or "") for key in ("name", "id", "placeholder", "aria", "label"))
+    normalized = re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
+    if PROTECTED_WORDS.search(normalized):
+        return None
+    if re.search(r"first name|given name", normalized):
+        return candidate.get("full_name", "").split(" ", 1)[0]
+    if re.search(r"last name|family name|surname", normalized):
+        parts = candidate.get("full_name", "").split()
+        return " ".join(parts[1:]) if len(parts) > 1 else None
+    mappings = [
+        (r"email|e mail", "email"),
+        (r"phone|mobile|telephone", "phone"),
+        (r"full name|your name|name", "full_name"),
+        (r"linkedin", "linkedin"),
+        (r"portfolio|github|personal website|website", "portfolio"),
+        (r"location|city|address", "location"),
+        (r"headline|professional title", "headline"),
+        (r"summary|about|profile", "summary"),
+        (r"education|school|university", "education"),
+        (r"skill", "skills"),
+        (r"experience|work history", "experience"),
+        (r"project", "projects"),
+        (r"certification", "certifications"),
+        (r"language", "languages"),
+    ]
+    for pattern, key in mappings:
+        if re.search(pattern, normalized) and candidate.get(key):
+            return candidate[key]
+    return None
+
+
+def run(package_path: Path):
+    package = json.loads(package_path.read_text(encoding="utf-8"))
+    target = safe_target(package)
+    resume = package["resume"]
+    resume_path = package_path.with_name(Path(resume["filename"]).name)
+    resume_path.write_bytes(base64.b64decode(resume["base64"], validate=True))
+    candidate = package["candidate"]
+    filled = []
+    skipped = []
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=False)
+        page = browser.new_page()
+        page.goto(target, wait_until="domcontentloaded", timeout=60000)
+        page.wait_for_timeout(1500)
+
+        # Upload only to visible file inputs whose surrounding label indicates a resume/CV.
+        file_inputs = page.locator('input[type="file"]')
+        for index in range(file_inputs.count()):
+            locator = file_inputs.nth(index)
+            try:
+                context = locator.evaluate(
+                    """el => {
+                      const label = el.labels ? Array.from(el.labels).map(x => x.innerText).join(' ') : '';
+                      const parent = el.closest('label, [class*="field"], [class*="upload"]');
+                      return (label + ' ' + (parent ? parent.innerText : '') + ' ' +
+                        (el.getAttribute('aria-label') || '')).toLowerCase();
+                    }"""
+                )
+                if re.search(r"resume|cv|curriculum", context) and locator.is_visible():
+                    locator.set_input_files(str(resume_path))
+                    filled.append("resume file")
+                    break
+            except Exception:
+                skipped.append("resume upload control (needs manual review)")
+
+        controls = page.locator("input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio]):not([type=password]), textarea")
+        for index in range(controls.count()):
+            locator = controls.nth(index)
+            try:
+                if not locator.is_visible() or not locator.is_enabled():
+                    continue
+                metadata = locator.evaluate(
+                    """el => {
+                      const labels = el.labels ? Array.from(el.labels).map(x => x.innerText).join(' ') : '';
+                      return {name:el.name,id:el.id,placeholder:el.placeholder,
+                        aria:el.getAttribute('aria-label'),label:labels,type:el.type};
+                    }"""
+                )
+                value = field_value(metadata, candidate)
+                if value and not locator.input_value().strip():
+                    locator.fill(value)
+                    filled.append(metadata.get("label") or metadata.get("name") or metadata.get("id") or "matched field")
+            except Exception:
+                skipped.append("one or more fields could not be safely filled")
+
+        print("\nSR JobPilot autofill complete.")
+        print("Fields filled:", len(filled))
+        for item in filled:
+            print(" -", item)
+        print("Manual review required. CAPTCHA, OTP, legal declarations and submit controls were not touched.")
+        print("The browser will remain open. Review every field, then submit yourself if everything is correct.")
+        input("Press Enter here after you have finished reviewing to close the browser...")
+        browser.close()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        raise SystemExit("Usage: python apply.py path/to/autofill-package.json")
+    run(Path(sys.argv[1]).resolve())
