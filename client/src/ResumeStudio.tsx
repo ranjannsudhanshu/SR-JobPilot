@@ -113,7 +113,7 @@ export default function ResumeStudio() {
     </section>
     {analysis && <section style={panel}><h3><CheckCircle2 size={17} /> Extracted resume details · Please review</h3>
       <div style={{ padding: 10, borderTop: "1px solid #ffffff18" }}><strong>CONTACT DETAILS</strong><p style={{ color: "#b5bdd2" }}>Name: {analysis.detected_name || "Not detected"}<br />Email: {analysis.resume_email || "Not detected"}<br />Phone: {analysis.phone || "Not detected"}<br />Links: {(analysis.professional_links || []).join(", ") || "Not detected"}</p></div>
-      {(["summary", "education", "skills", "experience", "projects", "certifications", "achievements", "languages"] as const).map(key => <div key={key} style={{ padding: 10, borderTop: "1px solid #ffffff18" }}><strong>{key.replaceAll("_", " ").toUpperCase()}</strong><p style={{ whiteSpace: "pre-wrap", color: "#b5bdd2" }}>{analysis[key] || "Not detected — check the original resume text and section heading."}</p></div>)}
+      {(["summary", "education", "skills", "experience", "projects", "certifications", "achievements", "languages"] as const).map(key => <div key={key} style={{ padding: 10, borderTop: "1px solid #ffffff18" }}><strong>{key.replace(/_/g, " ").toUpperCase()}</strong><p style={{ whiteSpace: "pre-wrap", color: "#b5bdd2" }}>{analysis[key] || "Not detected — check the original resume text and section heading."}</p></div>)}
       <p style={{ color: "#9da7c1", fontSize: 11 }}>Text extraction is rule-based; verify names, dates and certificate details. Scanned/image-only PDFs still need OCR.</p>
     </section>}
   </div>;
