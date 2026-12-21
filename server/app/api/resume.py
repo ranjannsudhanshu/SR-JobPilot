@@ -33,6 +33,9 @@ def analyze_document(db: Session, current_user: User, document: ResumeDocument, 
     document.career_profile_id = profile.id
     extracted = analyze_resume(document.extracted_text)
     field_map = {
+        "contact_name": "contact_name",
+        "contact_email": "contact_email",
+        "contact_phone": "contact_phone",
         "headline": "summary",
         "education": "education",
         "skills": "skills",
@@ -43,6 +46,9 @@ def analyze_document(db: Session, current_user: User, document: ResumeDocument, 
         "languages": "languages",
         "professional_links": "professional_links",
     }
+    extracted["contact_name"] = extracted["contact"].get("name")
+    extracted["contact_email"] = extracted["contact"].get("email")
+    extracted["contact_phone"] = extracted["contact"].get("phone")
     for target, source in field_map.items():
         value = extracted.get(source)
         if isinstance(value, list):
