@@ -23,6 +23,10 @@ def run_additive_migrations():
             ("career_profile_id", "INTEGER"),
             ("resume_document_id", "INTEGER"),
         ],
+        "agent_settings": [
+            ("daily_digest_email_enabled", "BOOLEAN NOT NULL DEFAULT FALSE"),
+            ("last_daily_digest_at", "TIMESTAMP"),
+        ],
     }
     with engine.begin() as connection:
         for table, columns in statements.items():
