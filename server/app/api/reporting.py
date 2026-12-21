@@ -51,7 +51,7 @@ def daily_report(current_user: User = Depends(get_current_user), db: Session = D
         "timezone": "UTC",
         "metrics": {
             "jobs_discovered": sum(x.jobs_found for x in discovered.all()),
-            "applications_submitted": base_apps.filter(JobApplication.status == "submitted", JobApplication.updated_at >= start, JobApplication.updated_at < end).count(),
+            "applications_submitted": base_apps.filter(JobApplication.status.in_(["submitted", "applied"]), JobApplication.updated_at >= start, JobApplication.updated_at < end).count(),
             "pending_approval": base_apps.filter(JobApplication.status.in_(["needs_review", "pending_review"])).count(),
             "hr_replies": replies.count(),
             "interviews": interviews.count(),
