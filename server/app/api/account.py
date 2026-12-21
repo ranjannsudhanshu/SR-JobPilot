@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, HttpUrl
 from sqlalchemy.exc import IntegrityError
@@ -7,6 +8,12 @@ from app.api.auth import get_current_user
 from app.db import get_db
 from app.models.saved_job import SavedJob
 from app.models.user import CandidateProfile, User
+from app.models.career_profile import CareerProfile
+from app.models.resume import ResumeDocument
+from app.models.automation import GmailConnection, JobApplication, JobLead
+from app.models.discovered_job import DiscoveredJob
+from app.models.reporting import FollowUpTask, HRMessage, JobDiscoveryRun
+from app.models.agent_settings import AgentSettings
 
 router = APIRouter(prefix="/api/account", tags=["Account workspace"])
 
@@ -85,3 +92,43 @@ def remove_saved_job(saved_job_id: int, current_user: User = Depends(get_current
     db.delete(row)
     db.commit()
     return {"success": True, "saved": False}
+
+
+
+def _export_rows(query, model, exclude=()):
+    rows = query.limit(5000).all()
+    excluded = set(exclude)
+    return [
+        {column.name: getattr(row, column.name) for column in model.__table__.columns if column.name not in excluded}
+        for row in rows
+    ]
+
+
+@router.get("/export")
+def export_account_data(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Return the authenticated user's workspace data without credentials or server file paths."""
+    uid = current_user.id
+    connection = db.query(GmailConnection).filter_by(user_id=uid).first()
+    return {
+        "success": True,
+        "export_version": 1,
+        "exported_at": datetime.now(timezone.utc),
+        "account": {
+            "full_name": current_user.full_name,
+            "email": current_user.email,
+            "created_at": current_user.created_at,
+        },
+        "candidate_profile": _export_rows(db.query(CandidateProfile).filter_by(user_id=uid), CandidateProfile, ("resume_path",)),
+        "career_profiles": _export_rows(db.query(CareerProfile).filter_by(user_id=uid), CareerProfile),
+        "resumes": _export_rows(db.query(ResumeDocument).filter_by(user_id=uid), ResumeDocument, ("file_path", "stored_filename")),
+        "saved_jobs": _export_rows(db.query(SavedJob).filter_by(user_id=uid), SavedJob),
+        "discovered_jobs": _export_rows(db.query(DiscoveredJob).filter_by(user_id=uid), DiscoveredJob),
+        "job_leads": _export_rows(db.query(JobLead).filter_by(user_id=uid), JobLead),
+        "applications": _export_rows(db.query(JobApplication).filter_by(user_id=uid), JobApplication),
+        "follow_ups": _export_rows(db.query(FollowUpTask).filter_by(user_id=uid), FollowUpTask),
+        "hr_messages": _export_rows(db.query(HRMessage).filter_by(user_id=uid), HRMessage),
+        "job_discovery_runs": _export_rows(db.query(JobDiscoveryRun).filter_by(user_id=uid), JobDiscoveryRun),
+        "agent_settings": _export_rows(db.query(AgentSettings).filter_by(user_id=uid), AgentSettings),
+        "gmail_connection": {"connected": bool(connection), "email": connection.gmail_email if connection else None},
+        "security_note": "Passwords, OAuth refresh tokens, encryption keys and server file paths are intentionally excluded.",
+    }
