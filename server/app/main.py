@@ -11,6 +11,7 @@ from app.api.auth import router as auth_router
 from app.api.profile import router as profile_router
 from app.api.resume import router as resume_router
 from app.api.automation import router as automation_router
+from app.api.application_assist import router as application_assist_router
 from app.api.account import router as account_router
 from app.api.reporting import router as reporting_router
 from app.api.agent import router as agent_router
@@ -24,11 +25,11 @@ from app.services.resumes import UPLOAD_DIR, probe_upload_storage
 Base.metadata.create_all(bind=engine)
 run_additive_migrations()
 
-app = FastAPI(title=settings.app_name, version="0.7.0", description="AI job discovery, Gmail job intake and user-approved application workflow.")
+app = FastAPI(title=settings.app_name, version="0.8.0", description="AI job discovery, ATS-aware application autofill assistance and user-controlled submission workflow.")
 app.middleware("http")(rate_limit_middleware)
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
-for router in (jobs_router, auth_router, profile_router, resume_router, automation_router, account_router, reporting_router, agent_router, career_profiles_router, career_tools_router, admin_router):
+for router in (jobs_router, auth_router, profile_router, resume_router, automation_router, application_assist_router, account_router, reporting_router, agent_router, career_profiles_router, career_tools_router, admin_router):
     app.include_router(router)
 
 
@@ -39,7 +40,7 @@ def root():
 
 @app.get("/api/health")
 def health():
-    return {"status": "healthy", "database": "configured", "features": ["authentication", "resume-analysis", "multi-source-job-discovery", "gmail-job-intake", "hr-reply-classification", "daily-reports", "follow-up-reminders", "cloud-agent-settings", "multi-career-profiles", "profile-linked-resumes", "ats-check", "skill-gap-analysis", "cover-letter-templates", "interview-question-bank", "job-scam-screening", "salary-source-research", "user-approved-gmail-replies", "shared-redis-rate-limits", "configurable-ai-career-copilot"]}
+    return {"status": "healthy", "database": "configured", "features": ["authentication", "resume-analysis", "multi-source-job-discovery", "gmail-job-intake", "hr-reply-classification", "daily-reports", "follow-up-reminders", "cloud-agent-settings", "multi-career-profiles", "profile-linked-resumes", "ats-check", "ats-application-autofill-assist", "skill-gap-analysis", "cover-letter-templates", "interview-question-bank", "job-scam-screening", "salary-source-research", "user-approved-gmail-replies", "shared-redis-rate-limits", "configurable-ai-career-copilot"]}
 
 
 @app.get("/api/health/ready")
