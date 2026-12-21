@@ -73,7 +73,20 @@ export default function ApplicationTracker() {
     } catch (err) { setError(err instanceof Error ? err.message : "Approval failed."); }
   }
 
-  async function confirmSubmission(id: number) {\n    const reference = window.prompt("Paste the employer confirmation ID, confirmation URL, or other proof reference. Do not enter passwords or OTPs.");\n    if (!reference || reference.trim().length < 3) return;\n    setError(""); setMessage("");\n    try {\n      const response = await fetch(API + "/api/automation/applications/" + id + "/confirm-submission", { method: "POST", headers, body: JSON.stringify({ confirm_submission: true, confirmation_reference: reference.trim() }) });\n      const data = await response.json();\n      if (!response.ok) throw new Error(data.detail || "Could not record submission.");\n      setItems(current => current.map(item => item.id === id ? { ...item, status: "submitted", updated_at: new Date().toISOString() } : item));\n      setMessage(data.message || "Submission confirmation recorded.");\n    } catch (err) { setError(err instanceof Error ? err.message : "Could not record submission."); }\n  }\n\n  async function updateStatus(id: number, nextStatus: string) {
+  async function confirmSubmission(id: number) {
+    const reference = window.prompt("Paste the employer confirmation ID, confirmation URL, or other proof reference. Do not enter passwords or OTPs.");
+    if (!reference || reference.trim().length < 3) return;
+    setError(""); setMessage("");
+    try {
+      const response = await fetch(API + "/api/automation/applications/" + id + "/confirm-submission", { method: "POST", headers, body: JSON.stringify({ confirm_submission: true, confirmation_reference: reference.trim() }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not record submission.");
+      setItems(current => current.map(item => item.id === id ? { ...item, status: "submitted", updated_at: new Date().toISOString() } : item));
+      setMessage(data.message || "Submission confirmation recorded.");
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not record submission."); }
+  }
+
+  async function updateStatus(id: number, nextStatus: string) {
     setError(""); setMessage("");
     try {
       const response = await fetch(API + "/api/automation/applications/" + id, { method: "PATCH", headers, body: JSON.stringify({ status: nextStatus }) });
