@@ -54,6 +54,7 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(bearer_
 @router.post("/register")
 def register(data: RegisterRequest, db: Session = Depends(get_db)):
     email = str(data.email).strip().lower()
+    admin_emails = {value.strip().lower() for value in settings.admin_emails.split(",") if value.strip()}
     existing = db.scalar(select(User).where(User.email == email))
     if existing:
         raise HTTPException(409, "An account with this email already exists")
@@ -64,7 +65,8 @@ def register(data: RegisterRequest, db: Session = Depends(get_db)):
 
     user = User(full_name=data.full_name.strip(), email=email,
                 hashed_password=hash_password(data.password),
-                email_verified=not production_verification)
+                email_verified=not production_verification,
+                role="admin" if email in admin_emails else "user")
     db.add(user)
     try:
         db.commit()
@@ -163,4 +165,4 @@ def login(data: LoginRequest, db: Session = Depends(get_db)):
 def get_me(current_user: User = Depends(get_current_user)):
     return {"id": current_user.id, "full_name": current_user.full_name,
             "email": current_user.email, "is_active": current_user.is_active,
-            "email_verified": current_user.email_verified, "created_at": current_user.created_at}
+            "email_verified": current_user.email_verified, "role": current_user.role, "created_at": current_user.created_at}
