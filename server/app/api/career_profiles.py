@@ -10,7 +10,7 @@ from app.models.user import User, CandidateProfile
 router = APIRouter(prefix="/api/career-profiles", tags=["Career Profiles"])
 
 EDITABLE = {
-    "profile_name", "headline", "summary", "education", "skills", "experience",
+    "profile_name", "contact_name", "contact_email", "contact_phone", "headline", "summary", "education", "skills", "experience",
     "projects", "certifications", "achievements", "languages", "professional_links",
     "preferred_roles", "preferred_location", "preferred_job_type", "work_mode",
     "salary_min", "salary_max",
@@ -19,7 +19,7 @@ EDITABLE = {
 
 def serialize(profile: CareerProfile):
     return {key: getattr(profile, key) for key in (
-        "id", "user_id", "profile_name", "headline", "summary", "education", "skills",
+        "id", "user_id", "profile_name", "contact_name", "contact_email", "contact_phone", "headline", "summary", "education", "skills",
         "experience", "projects", "certifications", "achievements", "languages",
         "professional_links", "preferred_roles", "preferred_location", "preferred_job_type",
         "work_mode", "salary_min", "salary_max", "is_default", "created_at", "updated_at"
@@ -112,6 +112,8 @@ def delete_profile(profile_id: int, current_user: User = Depends(get_current_use
     if not remaining:
         raise HTTPException(409, "Keep at least one career profile. Create another profile before deleting this one.")
     db.query(ResumeDocument).filter_by(user_id=current_user.id, career_profile_id=profile_id).update({"career_profile_id": None})
+    from app.models.automation import JobApplication
+    db.query(JobApplication).filter_by(user_id=current_user.id, career_profile_id=profile_id).update({"career_profile_id": None})
     db.delete(profile)
     if profile.is_default:
         remaining[0].is_default = True
