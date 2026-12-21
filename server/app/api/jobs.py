@@ -7,6 +7,9 @@ from app.models.career_profile import CareerProfile
 from app.models.resume import ResumeDocument
 from app.models.reporting import JobDiscoveryRun
 from app.models.user import User
+from app.models.discovered_job import DiscoveredJob
+from app.models.career_profile import CareerProfile
+from app.services.job_persistence import persist_discovered_jobs
 from app.services.jobs import discover_jobs
 
 router = APIRouter(prefix="/api/jobs", tags=["Jobs"])
@@ -49,11 +52,25 @@ async def get_recommended_jobs(
         skills=skills[:40],
         page=page,
     )
+    stored_count = persist_discovered_jobs(db, current_user.id, profile.id, result.get("jobs", []))
     db.add(JobDiscoveryRun(user_id=current_user.id, source="profile_personalized_multi_source", jobs_found=result.get("total", 0)))
     db.commit()
+    result["stored_for_profile"] = stored_count
     result["profile"] = {"id": profile.id, "name": profile.profile_name}
     result["matching_basis"] = "selected career profile and its linked resume" if resume or skills_text else "profile preferences only; add skills or link a resume for stronger matching"
     return result
+
+
+@router.get("/discovered")
+def list_agent_discoveries(profile_id: int | None = Query(None), current_user: User = Depends(get_current_user), db: Session = Depends(get_db), page: int = Query(1, ge=1, le=50)):
+    query = db.query(DiscoveredJob).filter_by(user_id=current_user.id)
+    if profile_id is not None:
+        owned = db.query(CareerProfile).filter_by(id=profile_id, user_id=current_user.id).first()
+        if not owned:
+            raise HTTPException(404, "Career profile not found.")
+        query = query.filter_by(career_profile_id=profile_id)
+    rows = query.order_by(DiscoveredJob.last_seen_at.desc()).offset((page - 1) * 50).limit(50).all()
+    return {"success": True, "jobs": [{"id": str(x.id), "external_id": x.external_job_id, "title": x.title, "company": x.company, "location": x.location, "remote": x.remote, "description": x.description, "tags": [v for v in x.tags.splitlines() if v], "job_types": [v for v in x.job_types.splitlines() if v], "url": x.url, "source": x.source, "posted_at": x.posted_at, "match_score": x.match_score, "profile_id": x.career_profile_id, "first_seen_at": x.first_seen_at, "last_seen_at": x.last_seen_at} for x in rows]}
 
 
 @router.get("/")
