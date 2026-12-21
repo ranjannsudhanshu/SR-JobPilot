@@ -29,6 +29,7 @@ Do not create a separate database for the worker. It must share the API database
 - Persists discovered jobs by user and career profile, so the dashboard can show opportunities found while the user was offline.
 - Scans connected Gmail job leads and recruiter/interview replies hourly when a user has enabled Gmail monitoring.
 - Records each user's own discovery counts and last-run timestamps.
+- Sends an opt-in daily career digest to the connected Gmail address when the user enables the separate email-digest setting. The digest is sent only by the worker, uses the Gmail send grant, and never sends applications or recruiter replies.
 
 The default for background job search and Gmail monitoring is **off**. A user must sign in and opt in from Settings. Gmail monitoring also requires a connected Gmail account.
 
@@ -36,7 +37,7 @@ The default for background job search and Gmail monitoring is **off**. A user mu
 
 - The daily report metrics API is available at `GET /api/reports/daily`; automatic email delivery of the daily digest is not implemented yet.
 - The default public job-feed providers are Arbeitnow, Remotive and RemoteOK. Operators can additionally configure public Greenhouse board slugs with `GREENHOUSE_BOARDS` and Lever site names with `LEVER_SITES` (comma-separated). LinkedIn, Naukri, Indeed, Foundit and Internshala are not connected by this worker. Add those only through permitted APIs/feeds or approved integrations.
-- The worker only reads/classifies Gmail messages. A separate user-triggered Gmail application-email endpoint can send a selected profile's linked resume after explicit confirmation. Users must reconnect Gmail and approve the additional `gmail.send` OAuth scope. The worker never sends email automatically.
+- Gmail monitoring reads/classifies messages. The worker may send only the daily summary after the user explicitly enables the email-digest setting. A separate user-triggered Gmail application-email endpoint can send a selected profile's linked resume after explicit confirmation. Users must connect/reconnect Gmail and approve the `gmail.send` OAuth scope. The worker never sends applications or recruiter replies automatically.
 - No job application is submitted by this worker. The application approval endpoint only marks an application ready for the next step; it does not submit an external form. CAPTCHA, OTP and site protections are not bypassed.
 - ATS checks, skill-gap estimates, cover-letter templates, interview question prompts, interview-answer rubric feedback and scam screening are currently heuristic/template-based helpers, not a connected generative-AI interview or guaranteed ATS/scam verdict.
 - Separate career profiles, profile-linked resumes, profile-specific matching and application-to-resume references are supported (up to four profile/resume slots per user).
