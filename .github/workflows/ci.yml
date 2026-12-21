@@ -28,6 +28,8 @@ jobs:
           python -m compileall -q app tests
           python -c "from app.main import app; print(app.title)"
           python -c "from app.worker import run_agent_cycle; print('cloud worker import OK')"
+      - name: Compile local application agent
+        run: python -m compileall -q application-agent
       - name: Run backend regression tests
         working-directory: server
         env:

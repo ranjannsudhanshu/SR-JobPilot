@@ -179,3 +179,25 @@ pytest -q
 ```
 
 CI now compiles the backend, imports the API and worker, runs backend regression tests, and builds the React/TypeScript frontend.
+
+## ATS application autofill assistant (local, user-controlled)
+
+SR JobPilot now includes an ATS-aware autofill preparation workflow for public Greenhouse, Lever and Ashby application URLs. In the Application Tracker, use **Prepare automatic form fill** on an application with an owned career profile and linked resume. The API returns a private JSON package containing the selected profile fields and resume; keep this file on your own device and delete it after use.
+
+Set up the local visible-browser helper:
+
+```powershell
+cd application-agent
+py -3 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python -m playwright install chromium
+```
+
+Run it with the downloaded package:
+
+```powershell
+python apply.py .\sr-jobpilot-autofill-APPLICATION_ID.json
+```
+
+The local agent opens the employer page, fills recognizable contact/profile fields, and uploads the selected resume when a resume control is detected. It deliberately does not click Submit/Apply, interact with CAPTCHA or OTP, accept legal declarations, or invent answers to screening questions. Review all fields and complete any employer-specific questions yourself. It is a conservative helper, not a guarantee that every employer form is supported. The autofill package endpoint is authenticated and enforces application, profile and resume ownership.
