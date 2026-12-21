@@ -23,8 +23,13 @@ def get_or_create_profile(db: Session, user_id: int, profile_id: int | None = No
     profile = db.query(CareerProfile).filter_by(user_id=user_id).order_by(CareerProfile.is_default.desc(), CareerProfile.id.asc()).first()
     if not profile:
         profile = CareerProfile(user_id=user_id, profile_name="Primary Career Profile", is_default=True)
+        legacy = db.query(CandidateProfile).filter_by(user_id=user_id).first()
+        if legacy:
+            for field in ("headline", "education", "skills", "experience", "projects", "preferred_location", "preferred_job_type"):
+                setattr(profile, field, getattr(legacy, field, None))
         db.add(profile)
         db.flush()
+        db.query(ResumeDocument).filter_by(user_id=user_id, career_profile_id=None).update({"career_profile_id": profile.id})
     return profile
 
 
