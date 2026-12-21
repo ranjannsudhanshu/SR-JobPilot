@@ -57,7 +57,7 @@ export default function EmailAutomation() {
 
   async function scan() {
     setBusy("scan"); setError(""); setMessage("");
-    try { const data = await request("/api/automation/gmail/scan",{method:"POST"}); setMessage(`Email scan complete. ${data.created ?? data.new_leads ?? "New"} new job leads found.`); await refresh(); }
+    try { const data = await request("/api/automation/gmail/scan",{method:"POST"}); setMessage(`Email scan complete. ${data.new_job_leads ?? "unknown"} new job leads found.`); await refresh(); }
     catch(e) { setError(e instanceof Error ? e.message : "Email scan failed."); }
     finally { setBusy(""); }
   }
