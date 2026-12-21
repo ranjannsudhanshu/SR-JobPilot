@@ -1,4 +1,5 @@
 from io import BytesIO
+from pathlib import Path
 
 import pytest
 from docx import Document
@@ -284,7 +285,7 @@ def test_resume_download_returns_private_file_response_for_owner(tmp_path, monke
 
     response = download_resume(9, SimpleNamespace(id=21), Database())
     assert isinstance(response, FileResponse)
-    assert response.path == str(resume_file.resolve())
+    assert Path(response.path) == resume_file.resolve()
     assert response.media_type == "application/pdf"
     assert response.headers["cache-control"] == "private, no-store"
     assert "Candidate Resume.pdf" in response.headers["content-disposition"]
