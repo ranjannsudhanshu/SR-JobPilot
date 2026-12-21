@@ -17,7 +17,11 @@ def detect_supported_ats(application_url: str | None) -> tuple[str, str]:
         host = (parsed.hostname or "").lower().rstrip(".")
     except ValueError:
         raise ValueError("Only valid HTTPS employer application URLs are supported.")
-    if parsed.scheme != "https" or not host or "." not in host or parsed.username or parsed.password:
+    try:
+        port = parsed.port
+    except ValueError:
+        raise ValueError("Only valid HTTPS employer application URLs are supported.")
+    if parsed.scheme != "https" or not host or "." not in host or parsed.username or parsed.password or port not in (None, 443):
         raise ValueError("Only valid HTTPS employer application URLs are supported.")
     for platform, roots in SUPPORTED_ATS_HOSTS.items():
         if any(host == root or host.endswith("." + root) for root in roots):
