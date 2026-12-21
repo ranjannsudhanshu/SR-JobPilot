@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Body, Depends, File, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from app.api.auth import get_current_user
@@ -168,6 +168,20 @@ def list_resumes(current_user: User = Depends(get_current_user), db: Session = D
         "text_characters": len(x.extracted_text or ""), "uploaded_at": x.uploaded_at,
         "career_profile_id": x.career_profile_id, "profile_name": profiles.get(x.career_profile_id),
     } for x in rows]}
+
+
+@router.patch("/{resume_id}/profile")
+def reassign_resume_profile(resume_id: int, payload: dict = Body(...), current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    document = db.query(ResumeDocument).filter_by(id=resume_id, user_id=current_user.id).first()
+    if not document:
+        raise HTTPException(404, "Resume not found.")
+    profile_id = payload.get("career_profile_id")
+    profile = db.query(CareerProfile).filter_by(id=profile_id, user_id=current_user.id).first() if profile_id else None
+    if not profile:
+        raise HTTPException(404, "Career profile not found.")
+    document.career_profile_id = profile.id
+    db.commit()
+    return {"success": True, "resume_id": document.id, "career_profile_id": profile.id, "profile_name": profile.profile_name}
 
 
 @router.delete("/{resume_id}")
