@@ -34,7 +34,7 @@ def safe_target(package):
     if parsed.scheme != "https" or host != application["allowed_hostname"]:
         raise ValueError("Application URL host does not match the approved autofill package.")
     allowed = {
-        "Greenhouse": ("boards.greenhouse.io",),
+        "Greenhouse": ("boards.greenhouse.io", "job-boards.greenhouse.io"),
         "Lever": ("jobs.lever.co",),
         "Ashby": ("jobs.ashbyhq.com",),
     }
