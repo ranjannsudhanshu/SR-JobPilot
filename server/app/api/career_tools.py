@@ -1,5 +1,5 @@
 import re
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -364,4 +364,30 @@ def learning_roadmap(payload: dict = Body(...), current_user: User = Depends(get
         "project_idea": project,
         "guardrail": "This is a suggested study plan, not a certification or job guarantee. Adjust the pace to your available time and only claim skills you can demonstrate.",
         "method": "Rule-based roadmap generated from your selected career profile, linked resume and target role.",
+    }
+
+
+
+@router.post("/company-lead-searches")
+def company_lead_searches(payload: dict = Body(...), current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    profile = get_profile(db, current_user.id, payload.get("profile_id"))
+    role = str(payload.get("role") or profile.preferred_roles or profile.headline or "").strip()[:160]
+    location = str(payload.get("location") or profile.preferred_location or "India").strip()[:120]
+    if not role:
+        raise HTTPException(422, "Enter a target role or save preferred roles in your career profile.")
+    searches = [
+        ("Company career pages", f'"{role}" careers jobs "{location}"'),
+        ("Greenhouse and Lever vacancies", f'(site:boards.greenhouse.io OR site:jobs.lever.co) "{role}" "{location}"'),
+        ("Public hiring announcements", f'(site:linkedin.com/posts OR site:x.com) ("we are hiring" OR "we\'re hiring" OR "hiring") "{role}" "{location}"'),
+        ("Internship and fresher openings", f'"{role}" (internship OR intern OR fresher OR graduate OR trainee) "{location}"'),
+        ("Recently posted opportunities", f'"{role}" ("apply now" OR "job opening" OR vacancy) "{location}"'),
+    ]
+    results = [{"label": label, "query": query, "search_url": "https://www.google.com/search?" + urlencode({"q": query}), "classification": "unverified_research_lead"} for label, query in searches]
+    return {
+        "success": True,
+        "role": role,
+        "location": location,
+        "leads": results,
+        "notice": "These are targeted public-web research queries, not verified vacancies or confirmed hiring announcements. Open each result, verify it on the employer's official careers site, and check the posting date before applying.",
+        "method": "Search-query generator; it does not scrape websites, contact recruiters or submit applications.",
     }
