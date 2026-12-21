@@ -13,6 +13,7 @@ def run_additive_migrations():
     statements = {
         "users": [
             ("email_verified", "BOOLEAN NOT NULL DEFAULT TRUE"),
+            ("role", "VARCHAR(20) NOT NULL DEFAULT 'user'"),
         ],
         "career_profiles": [
             ("contact_name", "VARCHAR(150)"),
