@@ -6,6 +6,7 @@ import DailyReport from "./DailyReport";
 import ResumeStudio from "./ResumeStudio";
 import ProfileManager from "./ProfileManager";
 import ApplicationTracker from "./ApplicationTracker";
+import CareerTools from "./CareerTools";
 import AuthGate, { useAuth } from "./AuthGate";
 import {
   Activity, ArrowUpRight, Bell, Bookmark, BriefcaseBusiness, Mail,
@@ -445,13 +446,9 @@ function Dashboard() {
             <ResumeStudio />
           )}
 
-          {page === "Interview Coach" && (
-            <ToolPlaceholder icon={<MessageSquare size={28} />} eyebrow="INTERVIEW PREPARATION" title="Prepare with confidence." text="Practice technical and behavioral interview topics for your target roles." features={["Cybersecurity fundamentals", "Networking and SOC concepts", "Python and software development", "Behavioral interview preparation"]} action="AI interview sessions are not connected yet." />
-          )}
+          {page === "Interview Coach" && <CareerTools mode="interview" />}
 
-          {page === "Career Insights" && (
-            <ToolPlaceholder icon={<TrendingUp size={28} />} eyebrow="CAREER ANALYTICS" title="Understand your job search." text="A clear view of the opportunities you discover and the roles you are tracking." features={[`${jobs.length} listings currently loaded`, `${saved.length} opportunities saved`, `${applied.length} opportunities tracked`, "Explore cybersecurity and software development categories"]} action="Advanced market analytics are planned for a future release." />
-          )}
+          {page === "Career Insights" && <CareerTools mode="career" />}
 
           {page === "Settings" && (
             <>
@@ -536,18 +533,6 @@ function SimpleJobPage({ title, subtitle, jobs, saved, applied, onSave, onApply,
       {jobs.length === 0 ? <EmptyState icon={<BriefcaseBusiness size={28} />} title={emptyTitle} text={emptyText} /> :
         <div className="jp-job-grid">{jobs.map((job) => <JobCard key={job.id} job={job} saved={saved.includes(job.id)} applied={applied.includes(job.id)} onSave={onSave} onApply={onApply} />)}</div>}
     </>
-  );
-}
-
-function ToolPlaceholder({ icon, eyebrow, title, text, features, action }: { icon: React.ReactNode; eyebrow: string; title: string; text: string; features: string[]; action: string }) {
-  return (
-    <section className="jp-tool-hero">
-      <div className="jp-tool-icon">{icon}</div>
-      <div className="jp-eyebrow">{eyebrow}</div>
-      <h2>{title}</h2><p>{text}</p>
-      <div className="jp-feature-grid">{features.map((feature) => <div className="jp-feature" key={feature}><Check size={17} />{feature}</div>)}</div>
-      <div className="jp-tool-notice"><Sparkles size={17} /> {action}</div>
-    </section>
   );
 }
 
