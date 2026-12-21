@@ -251,3 +251,95 @@ def test_docx_extractor_rejects_excessive_archive_entry_count():
     with pytest.raises(HTTPException) as too_many:
         extract_resume_text("resume.docx", archive.getvalue())
     assert too_many.value.status_code == 413
+
+
+
+def test_resume_download_returns_private_file_response_for_owner(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    import app.services.resumes as resume_service
+    from app.api.resume import download_resume
+    from fastapi.responses import FileResponse
+
+    monkeypatch.setattr(resume_service, "UPLOAD_DIR", tmp_path / "resumes")
+    user_folder = tmp_path / "resumes" / "user_21"
+    user_folder.mkdir(parents=True)
+    resume_file = user_folder / "stored.pdf"
+    resume_file.write_bytes(b"%PDF-private")
+    document = SimpleNamespace(
+        id=9, user_id=21, file_path=str(resume_file),
+        file_type="pdf", original_filename="Candidate Resume.pdf",
+    )
+
+    class Query:
+        def filter_by(self, **kwargs):
+            assert kwargs == {"id": 9, "user_id": 21}
+            return self
+
+        def first(self):
+            return document
+
+    class Database:
+        def query(self, model):
+            return Query()
+
+    response = download_resume(9, SimpleNamespace(id=21), Database())
+    assert isinstance(response, FileResponse)
+    assert response.path == str(resume_file.resolve())
+    assert response.media_type == "application/pdf"
+    assert response.headers["cache-control"] == "private, no-store"
+    assert "Candidate Resume.pdf" in response.headers["content-disposition"]
+
+
+def test_resume_download_does_not_disclose_missing_or_other_users_resume(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    import app.services.resumes as resume_service
+    from app.api.resume import download_resume
+
+    monkeypatch.setattr(resume_service, "UPLOAD_DIR", tmp_path / "resumes")
+
+    class Query:
+        def filter_by(self, **kwargs):
+            assert kwargs == {"id": 77, "user_id": 21}
+            return self
+
+        def first(self):
+            return None
+
+    class Database:
+        def query(self, model):
+            return Query()
+
+    with pytest.raises(HTTPException) as missing:
+        download_resume(77, SimpleNamespace(id=21), Database())
+    assert missing.value.status_code == 404
+
+
+def test_resume_download_returns_404_when_owned_file_is_missing(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    import app.services.resumes as resume_service
+    from app.api.resume import download_resume
+
+    monkeypatch.setattr(resume_service, "UPLOAD_DIR", tmp_path / "resumes")
+    user_folder = tmp_path / "resumes" / "user_21"
+    user_folder.mkdir(parents=True)
+    document = SimpleNamespace(
+        id=9, user_id=21, file_path=str(user_folder / "deleted.pdf"),
+        file_type="pdf", original_filename="Candidate.pdf",
+    )
+
+    class Query:
+        def filter_by(self, **kwargs):
+            return self
+
+        def first(self):
+            return document
+
+    class Database:
+        def query(self, model):
+            return Query()
+
+    with pytest.raises(HTTPException) as missing_file:
+        download_resume(9, SimpleNamespace(id=21), Database())
+    assert missing_file.value.status_code == 404
