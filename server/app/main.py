@@ -12,6 +12,7 @@ from app.api.resume import router as resume_router
 from app.api.automation import router as automation_router
 from app.api.account import router as account_router
 from app.api.reporting import router as reporting_router
+from app.api.agent import router as agent_router
 
 
 Base.metadata.create_all(bind=engine)
@@ -19,7 +20,7 @@ Base.metadata.create_all(bind=engine)
 
 app = FastAPI(
     title=settings.app_name,
-    version="0.5.0",
+    version="0.6.0",
     description="AI job discovery, Gmail job intake and user-approved application workflow.",
 )
 
@@ -38,6 +39,7 @@ app.include_router(resume_router)
 app.include_router(automation_router)
 app.include_router(account_router)
 app.include_router(reporting_router)
+app.include_router(agent_router)
 
 
 @app.get("/")
@@ -45,7 +47,7 @@ def root():
     return {
         "app": settings.app_name,
         "status": "running",
-        "phase": "gmail-job-intake-and-application-review",
+        "phase": "personal-ai-career-agent",
     }
 
 
@@ -54,5 +56,5 @@ def health():
     return {
         "status": "healthy",
         "database": "configured",
-        "features": ["authentication", "resume-analysis", "job-discovery", "gmail-job-intake", "application-review"],
+        "features": ["authentication", "resume-analysis", "multi-source-job-discovery", "gmail-job-intake", "hr-reply-classification", "daily-reports", "follow-up-reminders", "cloud-agent-settings"],
     }
