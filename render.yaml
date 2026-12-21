@@ -49,6 +49,14 @@ services:
         sync: false
       - key: ASHBY_BOARDS
         sync: false
+      - key: AI_API_KEY
+        sync: false
+      - key: AI_BASE_URL
+        value: https://api.openai.com/v1
+      - key: AI_MODEL
+        value: gpt-4o-mini
+      - key: AI_REQUEST_TIMEOUT_SECONDS
+        value: "35"
   - type: worker
     name: sr-jobpilot-worker
     runtime: python

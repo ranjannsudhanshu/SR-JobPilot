@@ -61,7 +61,13 @@ JobPilot can identify job-related email, prepare application records and maintai
 | GET | `/api/automation/gmail/callback` | OAuth callback |
 | GET | `/api/automation/gmail/status` | Check connection |
 | POST | `/api/automation/gmail/scan` | Scan recent job-related emails |
+| POST | `/api/automation/gmail/scan-replies` | Scan recruiter and HR replies |
+| POST | `/api/automation/gmail/send-application` | Send a user-confirmed application email with an owned resume |
+| POST | `/api/automation/hr-messages/{id}/reply` | Send a user-confirmed recruiter reply |
 | DELETE | `/api/automation/gmail/disconnect` | Remove Gmail connection |
+| GET | `/api/health/ready` | Production deployment preflight |
+| GET | `/api/account/export` | Export the authenticated user's workspace |
+| DELETE | `/api/account` | Delete the authenticated user's workspace after password confirmation |
 | GET | `/api/automation/leads` | List detected job leads |
 | POST | `/api/automation/leads/{id}/prepare` | Prepare an application for review |
 | GET | `/api/automation/applications` | List application records |
