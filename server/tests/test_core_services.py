@@ -128,3 +128,14 @@ def test_resume_skill_extraction_does_not_confuse_java_with_javascript():
 def test_resume_skill_extraction_handles_empty_text_and_limits():
     assert extract_skills("") == []
     assert len(extract_skills("Python JavaScript React Docker Linux", limit=2)) == 2
+
+
+def test_match_scoring_uses_whole_skill_terms_not_substrings():
+    job = {"title": "Frontend Engineer", "description": "Built apps with JavaScript and NoSQL databases.", "tags": [], "job_types": []}
+    assert calculate_match(job, ["java", "sql"]) == 0
+    assert calculate_match(job, ["javascript", "nosql"]) == 60
+
+
+def test_match_scoring_supports_punctuation_heavy_skill_terms():
+    job = {"title": "Security Engineer", "description": "Used C++ and TCP/IP in network projects.", "tags": [], "job_types": []}
+    assert calculate_match(job, ["c++", "tcp/ip"]) == 60

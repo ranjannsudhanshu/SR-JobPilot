@@ -47,6 +47,15 @@ def _role_tokens(search: str) -> list[str]:
     return list(dict.fromkeys(token for token in tokens if len(token) > 2 and token not in ignored))
 
 
+def _contains_phrase(content: str, phrase: str) -> bool:
+    """Match a skill as a complete phrase, not as a substring of another skill."""
+    term = str(phrase or "").strip().lower()
+    if not term:
+        return False
+    pattern = r"(?<![a-z0-9])" + re.escape(term) + r"(?![a-z0-9])"
+    return re.search(pattern, content.lower()) is not None
+
+
 def calculate_match(job: dict, skills: list[str], role_tokens: list[str] | None = None) -> int:
     content = " ".join([
         job.get("title", ""), job.get("description", ""),
@@ -54,7 +63,7 @@ def calculate_match(job: dict, skills: list[str], role_tokens: list[str] | None 
     ]).lower()
     normalized = list(dict.fromkeys(x.lower().strip() for x in skills if x.strip()))
     role_tokens = role_tokens or []
-    matched_skills = [skill for skill in normalized if skill in content]
+    matched_skills = [skill for skill in normalized if _contains_phrase(content, skill)]
     matched_roles = [term for term in role_tokens if term in content]
     skill_score = (len(matched_skills) / max(1, len(normalized))) * 60 if normalized else 0
     role_score = (len(matched_roles) / max(1, len(role_tokens))) * 25 if role_tokens else 0
@@ -283,7 +292,7 @@ async def discover_jobs(
         job["age_days"] = age_days
         job["freshness"] = "Date unavailable" if age_days is None else ("New" if age_days <= 3 else "Recent" if age_days <= 14 else "Older listing" if age_days <= 60 else "Check availability")
         job["match_reasons"] = []
-        matched_skills = [skill for skill in skills if skill.strip().lower() in searchable]
+        matched_skills = [skill for skill in skills if _contains_phrase(searchable, skill)]
         if matched_skills:
             job["match_reasons"].append("Skills: " + ", ".join(matched_skills[:3]))
         matched_roles = [term for term in role_tokens if term in searchable]
