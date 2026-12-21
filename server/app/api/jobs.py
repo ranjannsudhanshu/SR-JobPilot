@@ -8,7 +8,6 @@ from app.models.resume import ResumeDocument
 from app.models.reporting import JobDiscoveryRun
 from app.models.user import User
 from app.models.discovered_job import DiscoveredJob
-from app.models.career_profile import CareerProfile
 from app.services.job_persistence import persist_discovered_jobs
 from app.services.jobs import discover_jobs
 
