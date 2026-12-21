@@ -344,3 +344,70 @@ def test_resume_download_returns_404_when_owned_file_is_missing(tmp_path, monkey
     with pytest.raises(HTTPException) as missing_file:
         download_resume(9, SimpleNamespace(id=21), Database())
     assert missing_file.value.status_code == 404
+
+
+
+def test_gmail_refresh_token_encryption_round_trip_and_invalid_key(monkeypatch):
+    from cryptography.fernet import Fernet
+    from app.core.config import settings
+    from app.services.gmail_jobs import encrypt_refresh_token, decrypt_refresh_token
+
+    monkeypatch.setattr(settings, "gmail_token_encryption_key", Fernet.generate_key().decode())
+    encrypted = encrypt_refresh_token("refresh-token-secret")
+    assert encrypted != "refresh-token-secret"
+    assert decrypt_refresh_token(encrypted) == "refresh-token-secret"
+
+
+def test_gmail_refresh_token_decryption_rejects_tampering(monkeypatch):
+    from cryptography.fernet import Fernet
+    from fastapi import HTTPException
+    from app.core.config import settings
+    from app.services.gmail_jobs import decrypt_refresh_token
+
+    monkeypatch.setattr(settings, "gmail_token_encryption_key", Fernet.generate_key().decode())
+    with pytest.raises(HTTPException) as invalid:
+        decrypt_refresh_token("not-a-valid-fernet-token")
+    assert invalid.value.status_code == 503
+
+
+@pytest.mark.parametrize("subject,body,expected", [
+    ("Interview invitation", "We would like to meet you", "interview"),
+    ("Application update", "Unfortunately, we are not moving forward", "interview"),
+    ("Your application", "Thank you for applying; next steps soon", "hr_reply"),
+    ("Weekly newsletter", "Company news and product updates", None),
+])
+def test_gmail_hr_message_classification(subject, body, expected):
+    from app.services.gmail_jobs import classify_hr_message
+
+    assert classify_hr_message(subject, body) == expected
+
+
+def test_gmail_message_text_decodes_plain_text_and_strips_html():
+    import base64
+    from app.services.gmail_jobs import message_text
+
+    plain = base64.urlsafe_b64encode(b"Interview details").decode().rstrip("=")
+    html_body = base64.urlsafe_b64encode(b"<p>Hello <b>candidate</b></p><script>alert(1)</script>").decode().rstrip("=")
+    payload = {
+        "mimeType": "multipart/alternative",
+        "parts": [
+            {"mimeType": "text/plain", "body": {"data": plain}},
+            {"mimeType": "text/html", "body": {"data": html_body}},
+        ],
+    }
+    result = message_text(payload)
+    assert "Interview details" in result
+    assert "Hello" in result and "candidate" in result
+    assert "alert(1)" not in result
+
+
+def test_account_email_fails_closed_when_smtp_is_not_configured(monkeypatch):
+    from fastapi import HTTPException
+    from app.core.config import settings
+    from app.services.account_email import send_account_email
+
+    for name in ("smtp_host", "smtp_username", "smtp_password", "smtp_from_email"):
+        monkeypatch.setattr(settings, name, None)
+    with pytest.raises(HTTPException) as unavailable:
+        send_account_email("candidate@example.com", "Verify", "Your code is 123456")
+    assert unavailable.value.status_code == 503
