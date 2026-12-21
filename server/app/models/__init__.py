@@ -5,6 +5,7 @@ from app.models.saved_job import SavedJob
 from app.models.reporting import HRMessage, JobDiscoveryRun, FollowUpTask
 from app.models.agent_settings import AgentSettings
 from app.models.career_profile import CareerProfile
+from app.models.discovered_job import DiscoveredJob
 
 __all__ = [
     "User",
@@ -19,4 +20,5 @@ __all__ = [
     "FollowUpTask",
     "AgentSettings",
     "CareerProfile",
+    "DiscoveredJob",
 ]
