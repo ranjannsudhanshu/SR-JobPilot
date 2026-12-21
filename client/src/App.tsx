@@ -1,6 +1,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import EmailAutomation from "./EmailAutomation";
+import CloudAgentSettings from "./CloudAgentSettings";
 import AuthGate, { useAuth } from "./AuthGate";
 import {
   Activity, ArrowUpRight, Bell, Bookmark, BriefcaseBusiness, Mail,
@@ -408,15 +409,18 @@ function Dashboard() {
           )}
 
           {page === "Settings" && (
+            <>
+            <CloudAgentSettings />
             <section className="jp-panel jp-settings-panel">
               <div className="jp-panel-heading"><div><h3>Workspace settings</h3><p>SR JobPilot connection and profile details</p></div><Settings size={20} /></div>
-              <div className="jp-setting-row"><div><strong>Profile</strong><span>Sudhanshu Ranjan</span></div><span className="jp-setting-tag">Job seeker</span></div>
+              <div className="jp-setting-row"><div><strong>Profile</strong><span>{user.full_name} · {user.email}</span></div><span className="jp-setting-tag">Job seeker</span></div>
               <div className="jp-setting-row"><div><strong>Backend API</strong><span>{API}</span></div><span className={`jp-setting-tag ${apiOnline ? "good" : "bad"}`}>{apiOnline ? "Connected" : "Offline"}</span></div>
-              <div className="jp-setting-row"><div><strong>Job data provider</strong><span>Arbeitnow external job board feed</span></div><span className="jp-setting-tag">External</span></div>
-              <div className="jp-setting-row"><div><strong>Saved opportunities</strong><span>{saved.length} saved in this session</span></div></div>
-              <div className="jp-setting-row"><div><strong>Tracked applications</strong><span>{applied.length} marked in this session</span></div></div>
+              <div className="jp-setting-row"><div><strong>Job data providers</strong><span>Arbeitnow, Remotive and RemoteOK public feeds</span></div><span className="jp-setting-tag">Multi-source</span></div>
+              <div className="jp-setting-row"><div><strong>Saved opportunities</strong><span>{saved.length} saved in this browser session</span></div></div>
+              <div className="jp-setting-row"><div><strong>Tracked applications</strong><span>{applied.length} marked in this browser session</span></div></div>
               <button className="jp-primary-button" onClick={() => { setRefreshing(true); loadJobs(); }}><RefreshCw size={16} /> Test and refresh connection</button>
             </section>
+            </>
           )}
         </div>
         <footer className="jp-footer"><span>© 2026 SR JobPilot</span><span>Built by SR CyberLab <span className="jp-footer-dot">●</span> Your career workspace</span></footer>
