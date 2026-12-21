@@ -105,7 +105,7 @@ def run(package_path: Path):
                         (el.getAttribute('aria-label') || '')).toLowerCase();
                     }"""
                 )
-                if re.search(r"resume|cv|curriculum", context) and locator.is_visible():
+                if re.search(r"resume|cv|curriculum", context):
                     locator.set_input_files(str(resume_path))
                     filled.append("resume file")
                     break
