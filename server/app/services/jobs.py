@@ -1,65 +1,121 @@
-
-import re
+import asyncio
 import html
+import re
 from datetime import datetime, timezone
+from typing import Any
 
 import httpx
 from fastapi import HTTPException
 
-JOB_API_URL = "https://www.arbeitnow.com/api/job-board-api"
+PROVIDERS = {
+    "Arbeitnow": "https://www.arbeitnow.com/api/job-board-api",
+    "Remotive": "https://remotive.com/api/remote-jobs",
+    "RemoteOK": "https://remoteok.com/api",
+}
 
 CYBER_KEYWORDS = [
-    "cybersecurity", "cyber security", "soc analyst",
-    "security analyst", "network security", "information security",
-    "penetration testing", "penetration tester", "siem",
-    "security engineer", "vulnerability", "threat intelligence",
+    "cybersecurity", "cyber security", "soc analyst", "security analyst",
+    "network security", "information security", "penetration testing",
+    "penetration tester", "siem", "security engineer", "vulnerability",
+    "threat intelligence", "security intern",
 ]
-
 SOFTWARE_KEYWORDS = [
     "software developer", "software engineer", "python developer",
-    "backend developer", "frontend developer", "full stack",
-    "web developer", "developer intern",
+    "backend developer", "frontend developer", "full stack", "web developer",
+    "developer intern", "software intern",
 ]
+
 
 def clean_html(value: str) -> str:
     value = re.sub(r"<[^>]+>", " ", value or "")
-    value = html.unescape(value)
-    return re.sub(r"\s+", " ", value).strip()
+    return re.sub(r"\s+", " ", html.unescape(value)).strip()
+
 
 def calculate_match(job: dict, skills: list[str]) -> int:
     if not skills:
         return 0
-
     content = " ".join([
-        job.get("title", ""),
-        job.get("description", ""),
+        job.get("title", ""), job.get("description", ""),
         " ".join(job.get("tags", [])),
     ]).lower()
+    normalized = [x.lower().strip() for x in skills if x.strip()]
+    return min(100, round(sum(1 for skill in normalized if skill in content) / max(1, len(normalized)) * 100))
 
-    matched = sum(
-        1 for skill in skills
-        if skill.lower().strip() in content
-    )
-
-    return min(100, round((matched / len(skills)) * 100))
 
 def matches_category(job: dict, category: str) -> bool:
     if category == "all":
         return True
+    content = " ".join([job.get("title", ""), job.get("description", ""), " ".join(job.get("tags", []))]).lower()
+    words = CYBER_KEYWORDS if category == "cybersecurity" else SOFTWARE_KEYWORDS
+    return any(word in content for word in words)
 
-    content = " ".join([
-        job.get("title", ""),
-        job.get("description", ""),
-        " ".join(job.get("tags", [])),
-    ]).lower()
 
-    if category == "cybersecurity":
-        return any(word in content for word in CYBER_KEYWORDS)
+def _timestamp(value: Any) -> str | None:
+    if not value:
+        return None
+    try:
+        if isinstance(value, (int, float)):
+            return datetime.fromtimestamp(value, tz=timezone.utc).isoformat()
+        return str(value)
+    except (ValueError, TypeError, OSError):
+        return None
 
-    if category == "software":
-        return any(word in content for word in SOFTWARE_KEYWORDS)
 
-    return True
+def _normalize(item: dict, source: str) -> dict | None:
+    if source == "Arbeitnow":
+        title, company = item.get("title"), item.get("company_name")
+        url, location = item.get("url"), item.get("location") or ""
+        description, tags = item.get("description", ""), item.get("tags") or []
+        remote = bool(item.get("remote"))
+        posted = _timestamp(item.get("created_at"))
+        external_id = item.get("slug") or url
+        types = item.get("job_types") or []
+    elif source == "Remotive":
+        title, company = item.get("title"), item.get("company_name")
+        url, location = item.get("url"), item.get("candidate_required_location") or "Remote"
+        description, tags = item.get("description", ""), item.get("tags") or []
+        remote, posted = True, _timestamp(item.get("publication_date"))
+        external_id, types = str(item.get("id") or url), [item.get("job_type")] if item.get("job_type") else []
+    else:
+        title, company = item.get("position"), item.get("company")
+        url, location = item.get("url"), item.get("location") or "Remote"
+        description, tags = item.get("description", ""), item.get("tags") or []
+        remote, posted = True, _timestamp(item.get("date"))
+        external_id, types = str(item.get("id") or url), []
+
+    if not title or not url:
+        return None
+    return {
+        "id": f"{source.lower()}:{external_id}",
+        "external_id": str(external_id),
+        "title": str(title).strip(),
+        "company": str(company or "Company not listed").strip(),
+        "location": str(location or "Not specified").strip(),
+        "remote": remote,
+        "description": clean_html(description)[:2400],
+        "tags": [str(x) for x in tags if x],
+        "job_types": types,
+        "url": str(url),
+        "source": source,
+        "posted_at": posted,
+    }
+
+
+async def _fetch_provider(client: httpx.AsyncClient, source: str, page: int) -> list[dict]:
+    url = PROVIDERS[source]
+    params = {"page": page} if source == "Arbeitnow" else ({"limit": 100} if source == "Remotive" else None)
+    headers = {"Accept": "application/json", "User-Agent": "SR-JobPilot/1.0 (job discovery)"}
+    response = await client.get(url, params=params, headers=headers)
+    response.raise_for_status()
+    payload = response.json()
+    if source == "Arbeitnow":
+        items = payload.get("data", [])
+    elif source == "Remotive":
+        items = payload.get("jobs", [])
+    else:
+        items = payload[1:] if isinstance(payload, list) else []
+    return [job for item in items if isinstance(item, dict) if (job := _normalize(item, source))]
+
 
 async def discover_jobs(
     search: str = "",
@@ -70,87 +126,50 @@ async def discover_jobs(
     page: int = 1,
 ):
     skills = skills or []
-
-    try:
-        async with httpx.AsyncClient(timeout=20) as client:
-            response = await client.get(
-                JOB_API_URL,
-                params={"page": page},
-                headers={"Accept": "application/json"},
-            )
-            response.raise_for_status()
-            payload = response.json()
-
-    except (httpx.HTTPError, ValueError):
-        raise HTTPException(
-            status_code=502,
-            detail="Job provider is temporarily unavailable. Please try again."
+    async with httpx.AsyncClient(timeout=18, follow_redirects=True) as client:
+        results = await asyncio.gather(
+            *[_fetch_provider(client, name, page) for name in PROVIDERS],
+            return_exceptions=True,
         )
 
-    jobs = []
-
-    for item in payload.get("data", []):
-        title = item.get("title") or ""
-        company = item.get("company_name") or ""
-        job_location = item.get("location") or ""
-        description = clean_html(item.get("description", ""))
-        tags = item.get("tags") or []
-        is_remote = bool(item.get("remote", False))
-
-        job = {
-            "id": item.get("slug") or item.get("url"),
-            "title": title,
-            "company": company,
-            "location": job_location or ("Remote" if is_remote else "Not specified"),
-            "remote": is_remote,
-            "description": description[:1800],
-            "tags": tags,
-            "job_types": item.get("job_types") or [],
-            "url": item.get("url"),
-            "source": "Arbeitnow",
-            "posted_at": (
-                datetime.fromtimestamp(
-                    item["created_at"], tz=timezone.utc
-                ).isoformat()
-                if item.get("created_at") else None
-            ),
-        }
-
-        searchable = (
-            title + " " + company + " " +
-            job_location + " " + description + " " +
-            " ".join(tags)
-        ).lower()
-
-        if search and search.lower() not in searchable:
+    jobs: list[dict] = []
+    provider_status = {}
+    for source, result in zip(PROVIDERS, results):
+        if isinstance(result, Exception):
+            provider_status[source] = "temporarily_unavailable"
             continue
+        provider_status[source] = "available"
+        jobs.extend(result)
 
-        if location and location.lower() not in job_location.lower():
+    if not jobs:
+        raise HTTPException(502, "All job providers are temporarily unavailable. Please try again later.")
+
+    unique: dict[str, dict] = {}
+    for job in jobs:
+        key = re.sub(r"[^a-z0-9]", "", (job["title"] + job["company"]).lower())
+        unique.setdefault(key or job["id"], job)
+
+    filtered = []
+    for job in unique.values():
+        searchable = " ".join([job["title"], job["company"], job["location"], job["description"], " ".join(job["tags"])]).lower()
+        if search and search.lower().strip() not in searchable:
             continue
-
-        if remote is not None and is_remote != remote:
+        if location and location.lower() not in job["location"].lower():
             continue
-
+        if remote is not None and job["remote"] != remote:
+            continue
         if not matches_category(job, category):
             continue
-
         job["match_score"] = calculate_match(job, skills)
-        jobs.append(job)
+        filtered.append(job)
 
-    jobs.sort(
-        key=lambda job: (
-            job["match_score"],
-            job["posted_at"] or ""
-        ),
-        reverse=True,
-    )
-
+    filtered.sort(key=lambda item: (item["match_score"], item["posted_at"] or ""), reverse=True)
     return {
         "success": True,
-        "total": len(jobs),
+        "total": len(filtered),
         "page": page,
-        "source": "Arbeitnow",
-        "source_url": "https://www.arbeitnow.com/",
-        "coverage_note": "This feed primarily covers Germany, Europe and remote roles. It is not an India-focused job feed.",
-        "jobs": jobs,
+        "source": "Multi-source",
+        "providers": provider_status,
+        "coverage_note": "Jobs are aggregated from public provider feeds. Availability and geographic coverage vary by provider; always verify the employer's original listing.",
+        "jobs": filtered,
     }
