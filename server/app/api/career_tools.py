@@ -162,7 +162,7 @@ def scam_check(payload: dict = Body(...), current_user: User = Depends(get_curre
         else:
             if any(short == host or host.endswith("." + short) for short in ("bit.ly", "tinyurl.com", "t.co", "rb.gy", "is.gd", "cutt.ly")):
                 score += 20; reasons.append("The application link is shortened and hides its destination.")
-            if host in ("localhost", "127.0.0.1") or re.fullmatch(r"\\d{1,3}(?:\\.\\d{1,3}){3}", host):
+            if host in ("localhost", "127.0.0.1") or re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}", host):
                 score += 25; reasons.append("The link points to a local or raw IP address rather than a recognizable company domain.")
             if "xn--" in host:
                 score += 20; reasons.append("The domain uses internationalized/punycode labels; verify it carefully for lookalike characters.")

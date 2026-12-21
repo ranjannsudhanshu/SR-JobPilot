@@ -38,11 +38,11 @@ SENIOR_TERMS = ("senior", "staff engineer", "principal", "lead engineer", "10+ y
 
 
 def _role_tokens(search: str) -> list[str]:
-    phrases = [part.strip().lower() for part in re.split(r"[,;|\\n]+", search) if part.strip()]
+    phrases = [part.strip().lower() for part in re.split(r"[,;|\n]+", search) if part.strip()]
     tokens = []
     for phrase in phrases:
         tokens.extend(re.findall(r"[a-z0-9+#.]+", phrase))
-    ignored = {"and", "or", "the", "for", "with", "role", "job", "developer", "engineer", "internship", "intern"}
+    ignored = {"and", "or", "the", "for", "with", "role", "job", "developer", "engineer"}
     return list(dict.fromkeys(token for token in tokens if len(token) > 2 and token not in ignored))
 
 
