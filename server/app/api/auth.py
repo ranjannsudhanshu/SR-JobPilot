@@ -112,7 +112,10 @@ def resend_verification(data: dict, db: Session = Depends(get_db)):
     if user and user.is_active and not user.email_verified:
         token = _purpose_token(user, "verify_email", 24 * 60)
         link = f"{settings.frontend_url.rstrip('/')}/?verify_token={token}"
-        send_account_email(email, "Verify your SR JobPilot email", f"Verify your email using this link (expires in 24 hours):\n{link}")
+        try:
+            send_account_email(email, "Verify your SR JobPilot email", f"Verify your email using this link (expires in 24 hours):\n{link}")
+        except HTTPException:
+            logger.warning("Verification email delivery failed; returning generic response.")
     return {"message": "If the account needs verification, a new link has been sent."}
 
 
@@ -123,8 +126,11 @@ def request_password_reset(data: dict, db: Session = Depends(get_db)):
     if user and user.is_active:
         token = _purpose_token(user, "password_reset", 30)
         link = f"{settings.frontend_url.rstrip('/')}/?reset_token={token}"
-        send_account_email(email, "Reset your SR JobPilot password",
-            f"Hi {user.full_name},\n\nReset your password using this link (expires in 30 minutes):\n{link}\n\nIf you did not request this, ignore this email.")
+        try:
+            send_account_email(email, "Reset your SR JobPilot password",
+                f"Hi {user.full_name},\n\nReset your password using this link (expires in 30 minutes):\n{link}\n\nIf you did not request this, ignore this email.")
+        except HTTPException:
+            logger.warning("Password-reset email delivery failed; returning generic response.")
     return {"message": "If an account exists for that email, password reset instructions have been sent."}
 
 

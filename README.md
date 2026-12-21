@@ -9,7 +9,7 @@ SR JobPilot is an AI-assisted job discovery and application workspace built with
 - Resume skill extraction scans readable resume prose for a curated, whole-word skills catalogue; matching remains heuristic and should be checked against the candidate profile.
 - Resume analysis that extracts candidate information for review.
 - Public job discovery through Arbeitnow, Remotive and RemoteOK; optional operator-configured Greenhouse, Lever and Ashby boards; search, category, location, remote and skill-match filters.
-- Gmail job-email intake using Google OAuth with read-only Gmail permission.
+- Gmail job-email intake using Google OAuth read permission, plus user-confirmed Gmail sending and recruiter replies when the send scope is approved.
 - Job leads extracted from recent Gmail messages and stored per user.
 - Application preparation, persistent saved jobs, follow-up reminders, user-scoped review queue and manual employer-confirmation recording.
 - Career helpers for heuristic ATS checks, skill-gap roadmaps with saved weekly progress, cover-letter templates, interview question generation, answer-practice rubric feedback, scam-warning screening and user-entered offer comparison.
@@ -43,7 +43,7 @@ These identifiers are the public board slugs/site names used by the employer's o
 7. Restart the API, sign in, then call `GET /api/automation/gmail/connect` with the user's Bearer token and open the returned `authorization_url`.
 8. Call `POST /api/automation/gmail/scan` to inspect recent job-related email and create job leads.
 
-Gmail access is read-only. The app searches recent messages using job-related Gmail query terms and stores parsed lead metadata, not full email bodies. Users can disconnect Gmail using `DELETE /api/automation/gmail/disconnect`.
+Gmail scanning searches recent messages using job-related query terms and stores parsed lead metadata, not full email bodies. The OAuth consent includes Gmail read and send scopes. Sending an application email or recruiter reply is a separate, explicit user-confirmed action; there is no background auto-send. Users can disconnect Gmail using `DELETE /api/automation/gmail/disconnect`.
 
 ## Optional daily email digest
 
@@ -150,7 +150,7 @@ Job feeds now reject non-HTTPS or malformed application links, normalize trackin
 
 ## Production readiness and persistent resume storage
 
-Use `GET /api/health/ready` before opening public signup. It verifies the database connection, PostgreSQL usage, JWT strength, CORS configuration and resume storage without returning secrets. In production it returns HTTP 503 until critical checks pass.
+Use `GET /api/health/ready` before opening public signup. It verifies the database connection, PostgreSQL usage, JWT strength, CORS configuration and resume storage without returning secrets. In production it returns HTTP 503 until PostgreSQL, strong JWT, exact CORS, durable resume storage and SMTP email delivery are configured. SMTP is required because public signup verification and account recovery depend on it.
 
 Resume files must not live on an ephemeral container filesystem. For Render, create and mount a persistent disk on the **web service** (for example, mount path `/var/data`), then set:
 

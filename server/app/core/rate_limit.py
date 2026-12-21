@@ -23,6 +23,14 @@ _REDIS = None
 _REDIS_SCRIPT = "local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],ARGV[1]); end; return {n,redis.call('TTL',KEYS[1])}"
 
 
+def _cleanup_local_buckets(now: float) -> None:
+    """Drop expired per-IP buckets so one-off client addresses cannot grow memory forever."""
+    for bucket_key, bucket in list(_BUCKETS.items()):
+        policy = _WINDOWS.get(bucket_key[0])
+        if not bucket or not policy or now - bucket[-1] >= policy[1]:
+            _BUCKETS.pop(bucket_key, None)
+
+
 async def rate_limit_middleware(request: Request, call_next):
     path = request.url.path
     policy = _WINDOWS.get(path)
@@ -51,7 +59,5 @@ async def rate_limit_middleware(request: Request, call_next):
                 return JSONResponse(status_code=429, content={"detail": "Too many requests. Please wait before trying again."}, headers={"Retry-After": str(retry_after)})
             bucket.append(now)
             if len(_BUCKETS) > 10000:
-                for old_key in list(_BUCKETS)[:2000]:
-                    if not _BUCKETS[old_key]:
-                        _BUCKETS.pop(old_key, None)
+                _cleanup_local_buckets(now)
     return await call_next(request)

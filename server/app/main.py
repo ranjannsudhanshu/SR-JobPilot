@@ -89,7 +89,8 @@ def readiness():
     if production and not persistent_storage:
         blocking.append("persistent_resume_storage_required")
     if production and not smtp_ready:
-        checks["email_verification"]["warning"] = "Public signup is disabled until SMTP is configured."
+        blocking.append("production_email_delivery_required")
+        checks["email_verification"]["warning"] = "Public signup and account recovery require working SMTP delivery."
     if production and not settings.redis_url:
         checks["shared_rate_limit"]["warning"] = "Limits are process-local; configure Redis before multiple API replicas."
 

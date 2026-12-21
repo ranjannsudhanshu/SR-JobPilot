@@ -411,3 +411,40 @@ def test_account_email_fails_closed_when_smtp_is_not_configured(monkeypatch):
     with pytest.raises(HTTPException) as unavailable:
         send_account_email("candidate@example.com", "Verify", "Your code is 123456")
     assert unavailable.value.status_code == 503
+
+
+def test_local_rate_limit_bucket_cleanup_removes_expired_client_keys():
+    from collections import deque
+    from app.core.rate_limit import _BUCKETS, _cleanup_local_buckets
+
+    now = 10000.0
+    expired = ("/api/auth/login", "192.0.2.10")
+    active = ("/api/auth/login", "192.0.2.11")
+    _BUCKETS[expired] = deque([now - 61])
+    _BUCKETS[active] = deque([now - 5])
+    try:
+        _cleanup_local_buckets(now)
+        assert expired not in _BUCKETS
+        assert active in _BUCKETS
+    finally:
+        _BUCKETS.pop(expired, None)
+        _BUCKETS.pop(active, None)
+
+
+def test_production_readiness_blocks_when_email_delivery_is_missing(monkeypatch):
+    import json
+    import app.main as main_module
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "app_env", "production")
+    monkeypatch.setattr(settings, "smtp_host", None)
+    monkeypatch.setattr(settings, "smtp_username", None)
+    monkeypatch.setattr(settings, "smtp_password", None)
+    monkeypatch.setattr(settings, "smtp_from_email", None)
+    monkeypatch.setattr(settings, "resume_storage_persistent", True)
+    monkeypatch.setattr(settings, "resume_upload_dir", "/var/data/resumes")
+    monkeypatch.setattr(main_module, "probe_upload_storage", lambda _path: True)
+    response = main_module.readiness()
+    payload = json.loads(response.body)
+    assert response.status_code == 503
+    assert "production_email_delivery_required" in payload["blocking_issues"]
