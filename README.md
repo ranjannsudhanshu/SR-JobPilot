@@ -26,7 +26,7 @@ LEVER_SITES=site_name_one,site_name_two
 
 These identifiers are the public board slugs/site names used by the employer's official job board URL. Leave both values blank to use the three default public feeds only. Each configured board is fetched independently; an unavailable board is reported as temporarily unavailable and does not block other providers. This does not connect LinkedIn, Naukri, Indeed, Foundit or Internshala, and it does not provide application-submission credentials.
 
-## Gmail job-intake setup
+## Administrator setup\n\nSet `ADMIN_EMAILS` in the server environment to a comma-separated allowlist of administrator email addresses, then restart the API. Existing accounts matching the allowlist are promoted to the administrator role during the additive startup migration; new matching signups receive the role automatically. Do not expose this setting in the frontend. The admin dashboard provides aggregate metrics and account activation controls, but does not expose private resume contents or Gmail message content. Authentication endpoints have process-local rate limits; use a shared Redis-backed limiter before scaling the API across multiple instances.\n\n## Gmail job-intake setup
 
 1. Create a Google Cloud project and configure the OAuth consent screen.
 2. Create an OAuth 2.0 Client ID with application type **Web application**.

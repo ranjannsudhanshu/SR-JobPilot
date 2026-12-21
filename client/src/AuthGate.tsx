@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 const API = (import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8001").replace(/\/$/, "");
 const REQUEST_TIMEOUT_MS = 15000;
 
-type User = { id: number; full_name: string; email: string };
+type User = { id: number; full_name: string; email: string; role: "admin" | "user"; email_verified?: boolean };
 type AuthValue = { token: string; user: User; signOut: () => void };
 const AuthContext = createContext<AuthValue | null>(null);
 

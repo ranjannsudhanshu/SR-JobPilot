@@ -88,6 +88,8 @@ def update_user_status(
         raise HTTPException(status_code=404, detail="User not found.")
     if target.id == admin.id and not active:
         raise HTTPException(status_code=400, detail="You cannot disable your own administrator account.")
+    if target.role == "admin":
+        raise HTTPException(status_code=403, detail="Administrator accounts must be managed through the deployment allowlist.")
     target.is_active = active
     db.commit()
     return {"success": True, "user_id": target.id, "is_active": target.is_active}

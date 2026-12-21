@@ -7,6 +7,7 @@ import FollowUps from "./FollowUps";
 import ResumeStudio from "./ResumeStudio";
 import ProfileManager from "./ProfileManager";
 import ApplicationTracker from "./ApplicationTracker";
+import AdminPanel from "./AdminPanel";
 import CareerTools from "./CareerTools";
 import AuthGate, { useAuth } from "./AuthGate";
 import {
@@ -46,7 +47,8 @@ type Page =
   | "My Profile"
   | "Interview Coach"
   | "Career Insights"
-  | "Settings";
+  | "Settings"
+  | "Admin";
 
 const navGroups = [
   {
@@ -329,6 +331,8 @@ function Dashboard() {
           ))}
         </div>
 
+        {user.role === "admin" && <div className="jp-nav-group"><div className="jp-nav-label">ADMINISTRATION</div><button className={`jp-nav-item ${page === "Admin" ? "active" : ""}`} onClick={() => navigate("Admin")}><ShieldCheck size={18}/><span>Admin Dashboard</span></button></div>}
+
         <div className="jp-sidebar-bottom">
           <button
             className={`jp-nav-item ${page === "Settings" ? "active" : ""}`}
@@ -501,6 +505,8 @@ function Dashboard() {
           {page === "Interview Coach" && <CareerTools mode="interview" />}
 
           {page === "Career Insights" && <CareerTools mode="career" />}
+
+          {page === "Admin" && user.role === "admin" && <AdminPanel />}
 
           {page === "Settings" && (
             <>
