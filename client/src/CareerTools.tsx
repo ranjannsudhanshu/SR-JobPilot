@@ -21,6 +21,8 @@ export default function CareerTools({ mode }: Props) {
   const [interviewAnswer, setInterviewAnswer] = useState("");
   const [senderEmail, setSenderEmail] = useState("");
   const [url, setUrl] = useState("");
+  const [offerA, setOfferA] = useState({ base: "", variable: "", bonus: "" });
+  const [offerB, setOfferB] = useState({ base: "", variable: "", bonus: "" });
   const [busy, setBusy] = useState("");
   const [result, setResult] = useState<any>(null);
   const [error, setError] = useState("");
@@ -33,7 +35,10 @@ export default function CareerTools({ mode }: Props) {
     ]).then(([p, r]) => {
       const ps: Profile[] = p.profiles || []; const rs: Resume[] = r.resumes || [];
       setProfiles(ps); setResumes(rs);
-      const active = ps[0]; if (active) setProfileId(active.id);
+      const active = ps[0]; if (active) {
+        setProfileId(active.id);
+        fetch(API + "/api/career-tools/learning-roadmap/latest?profile_id=" + active.id, { headers: { Authorization: "Bearer " + token } }).then(response => response.json()).then(data => { if (data.plan) setResult({ ...data.plan, tool: "learning-roadmap" }); }).catch(() => undefined);
+      }
       const resume = rs.find(x => x.career_profile_id === active?.id); if (resume) setResumeId(resume.id);
     }).catch(() => setError("Could not load your profiles and resumes."));
   }, [token]);
@@ -41,13 +46,34 @@ export default function CareerTools({ mode }: Props) {
   async function run(tool: string) {
     setBusy(tool); setError(""); setResult(null);
     try {
-      const payload: any = { profile_id: profileId, resume_id: resumeId, role, company, job_description: description, sender_email: senderEmail, url, question: interviewQuestion, answer: interviewAnswer, location };
+      const payload: any = { profile_id: profileId, resume_id: resumeId, role, company, job_description: description, sender_email: senderEmail, url, question: interviewQuestion, answer: interviewAnswer, location, a_base: offerA.base, a_variable: offerA.variable, a_bonus: offerA.bonus, b_base: offerB.base, b_variable: offerB.variable, b_bonus: offerB.bonus };
       const response = await fetch(API + "/api/career-tools/" + tool, { method: "POST", headers, body: JSON.stringify(payload) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "The career tool could not complete this request.");
       setResult({ ...data, tool });
     } catch (err) { setError(err instanceof Error ? err.message : "Tool failed."); }
     finally { setBusy(""); }
+  }
+
+  async function savePublicLead(job: any) {
+    setBusy("save-lead"); setError("");
+    try {
+      const response = await fetch(API + "/api/career-tools/company-lead-searches/save", { method: "POST", headers, body: JSON.stringify({ company: job.company, job_title: job.title, application_url: job.url, profile_id: profileId || null, resume_id: resumeId || null }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not save this listing.");
+      setResult((current: any) => ({ ...current, saved_urls: [...(current.saved_urls || []), job.url] }));
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not save this listing."); }
+    finally { setBusy(""); }
+  }
+
+  async function toggleRoadmapTask(taskId: string, completed: boolean) {
+    if (!result?.plan_id) return;
+    try {
+      const response = await fetch(API + "/api/career-tools/learning-roadmap/" + result.plan_id + "/progress", { method: "PATCH", headers, body: JSON.stringify({ task_id: taskId, completed }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not save roadmap progress.");
+      setResult((current: any) => ({ ...current, completed_task_ids: data.completed_task_ids }));
+    } catch (err) { setError(err instanceof Error ? err.message : "Progress update failed."); }
   }
 
   const panel: React.CSSProperties = { background: "#111526", border: "1px solid #ffffff20", borderRadius: 15, padding: 18, color: "#edf0ff", display: "grid", gap: 12 };
@@ -69,6 +95,7 @@ export default function CareerTools({ mode }: Props) {
       {label("Target role", role, setRole, "SOC Analyst Intern / Python Developer")}
       {!isInterview && <>{label("Company (for cover letter / scam check)", company, setCompany, "Company name")}{label("Preferred location (for company lead research)", location, setLocation, "India / Remote / Ludhiana")}</>}
       {label("Job description or message text", description, setDescription, "Paste the job description, required skills or recruiter message…", true)}
+      {!isInterview && <details style={{ border: "1px solid #ffffff20", borderRadius: 9, padding: 10 }}><summary style={{ cursor: "pointer" }}>Offer comparison inputs (annual amounts)</summary><p style={{ fontSize: 10, color: "#9da7c1" }}>Enter amounts in INR or another single currency, using the same unit for both offers.</p><div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 10 }}>{(["base","variable","bonus"] as const).map(k => <label key={k} style={{ display: "grid", gap: 5, fontSize: 11 }}>Offer A {k}<input type="number" min="0" value={offerA[k]} onChange={e => setOfferA(v => ({ ...v, [k]: e.target.value }))} style={field} /></label>)}{(["base","variable","bonus"] as const).map(k => <label key={k} style={{ display: "grid", gap: 5, fontSize: 11 }}>Offer B {k}<input type="number" min="0" value={offerB[k]} onChange={e => setOfferB(v => ({ ...v, [k]: e.target.value }))} style={field} /></label>)}</div></details>}
       {!isInterview && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(210px,1fr))", gap: 10 }}>{label("Recruiter email", senderEmail, setSenderEmail, "hr@company.com")}{label("Job / application URL", url, setUrl, "https://company.com/careers")}</div>}
       {isInterview ? <><button disabled={!!busy || !profileId} onClick={() => void run("interview")} style={button}><MessageCircle size={16} /> {busy ? "Preparing…" : "Generate interview questions"}</button><div style={{ borderTop: "1px solid #ffffff20", paddingTop: 12, display: "grid", gap: 9 }}><strong>Practice an answer</strong>{label("Interview question", interviewQuestion, setInterviewQuestion, "Paste one question from your interview practice…", true)}{label("Your answer", interviewAnswer, setInterviewAnswer, "Write how you would answer in a real interview…", true)}<button disabled={!!busy || !profileId || interviewQuestion.trim().length < 8 || interviewAnswer.trim().length < 30} onClick={() => void run("interview/evaluate")} style={button}><Target size={15} /> {busy ? "Reviewing…" : "Evaluate my answer"}</button></div></> :
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -76,6 +103,7 @@ export default function CareerTools({ mode }: Props) {
           <button disabled={!!busy || !profileId} onClick={() => void run("skill-gap")} style={button}><Target size={15} /> Skill gap</button>
           <button disabled={!!busy || !profileId} onClick={() => void run("learning-roadmap")} style={button}><BookOpen size={15} /> 90-day roadmap</button>
           <button disabled={!!busy || !profileId} onClick={() => void run("company-lead-searches")} style={button}><Sparkles size={15} /> Find company leads</button>
+          <button disabled={!!busy} onClick={() => void run("offer-compare")} style={button}>Compare job offers</button>
           <button disabled={!!busy || !profileId || !resumeId || description.trim().length < 80} onClick={() => void run("resume-tailor")} style={button}><FileCheck2 size={15} /> Tailor resume</button>
           <button disabled={!!busy || !profileId} onClick={() => void run("cover-letter")} style={button}><BookOpen size={15} /> Cover letter</button>
           <button disabled={!!busy} onClick={() => void run("scam-check")} style={{ ...button, background: "#9a6332" }}><ShieldAlert size={15} /> Scam check</button>
@@ -87,7 +115,9 @@ export default function CareerTools({ mode }: Props) {
       {result.tool === "ats" && <><div style={{ fontSize: 42, fontWeight: 800, color: "#b6a4ff" }}>{result.ats_score}/100</div><p style={{ color: "#9da7c1", fontSize: 11 }}>Heuristic ATS-style score for {result.resume_filename}</p><strong>Matched skills</strong><p>{(result.matched_skills || []).join(", ") || "No detected matches"}</p><strong>Missing skills</strong><p>{(result.missing_skills || []).join(", ") || "No missing skills detected"}</p><ul>{(result.suggestions || []).map((x: string) => <li key={x}>{x}</li>)}</ul></>}
       {result.tool === "skill-gap" && <><strong>Skill coverage: {result.coverage_percent}%</strong><p>Matched: {(result.matched_skills || []).join(", ") || "None"}</p><p>Missing: {(result.missing_skills || []).join(", ") || "None"}</p>{Object.entries(result.roadmap || {}).map(([period, tasks]: any) => <div key={period}><strong>{period.replace("_", " ").toUpperCase()}</strong><ul>{tasks.map((task: string) => <li key={task}>{task}</li>)}</ul></div>)}</>}
       {result.tool === "company-lead-searches" && <><h3 style={{ margin: 0 }}>Hiring research · {result.role}</h3><p style={{ color: "#9da7c1", fontSize: 11 }}>Search location: {result.location}</p>{(result.leads || []).map((lead: any) => <div key={lead.label} style={{ borderTop: "1px solid #ffffff18", padding: "11px 0", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}><div><strong>{lead.label}</strong><p style={{ color: "#9da7c1", fontSize: 10, margin: "5px 0 0" }}>{lead.query}</p></div><a href={lead.search_url} target="_blank" rel="noreferrer" style={{ color: "#b6a4ff", fontSize: 10, whiteSpace: "nowrap" }}>Search results ↗</a></div>)}<p style={{ color: "#f0c17b", fontSize: 10 }}>{result.notice}</p><p style={{ color: "#9da7c1", fontSize: 10 }}>{result.method}</p></>}
-      {result.tool === "learning-roadmap" && <><h3 style={{ margin: 0 }}>{result.target_role} · {result.estimated_duration_weeks}-week plan</h3><p style={{ color: "#9da7c1", fontSize: 11 }}>Current detected skills: {(result.current_skills || []).join(", ") || "Add skills and experience to your profile for better personalization."}</p><strong>Priority skill gaps</strong><p>{(result.priority_gaps || []).join(", ") || "No priority gaps detected by this keyword check."}</p><div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(160px,1fr))", gap: 8 }}>{(result.milestones || []).map((m: any) => <div key={m.day} style={{ border: "1px solid #ffffff20", borderRadius: 9, padding: 10 }}><strong>Day {m.day}</strong><p style={{ color: "#aab3cc", fontSize: 10 }}>{m.goal}</p></div>)}</div><strong>Weekly learning plan</strong>{(result.weekly_plan || []).map((w: any) => <div key={w.week} style={{ borderTop: "1px solid #ffffff18", padding: "10px 0" }}><strong>Week {w.week} · {w.phase}</strong><ul>{w.tasks.map((task: string) => <li key={task}>{task}</li>)}</ul></div>)}<strong>Portfolio project idea</strong><p>{result.project_idea}</p><p style={{ color: "#9da7c1", fontSize: 10 }}>{result.guardrail} {result.method}</p></>}
+      {result.tool === "learning-roadmap" && <><h3 style={{ margin: 0 }}>{result.target_role} · {result.estimated_duration_weeks}-week plan</h3><p style={{ color: "#9da7c1", fontSize: 11 }}>Current detected skills: {(result.current_skills || []).join(", ") || "Add skills and experience to your profile for better personalization."}</p><strong>Priority skill gaps</strong><p>{(result.priority_gaps || []).join(", ") || "No priority gaps detected by this keyword check."}</p><div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(160px,1fr))", gap: 8 }}>{(result.milestones || []).map((m: any) => <div key={m.day} style={{ border: "1px solid #ffffff20", borderRadius: 9, padding: 10 }}><strong>Day {m.day}</strong><p style={{ color: "#aab3cc", fontSize: 10 }}>{m.goal}</p></div>)}</div><strong>Weekly learning plan</strong>{(result.weekly_plan || []).map((w: any) => <div key={w.week} style={{ borderTop: "1px solid #ffffff18", padding: "10px 0" }}><strong>Week {w.week} · {w.phase}</strong>{w.tasks.map((task: string, index: number) => { const taskId = `week-${w.week}-task-${index}`; return <label key={taskId} style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "5px 0", fontSize: 12 }}><input type="checkbox" checked={(result.completed_task_ids || []).includes(taskId)} onChange={e => void toggleRoadmapTask(taskId, e.target.checked)} /><span>{task}</span></label>; })}</div>)}<strong>Portfolio project idea</strong><p>{result.project_idea}</p><p style={{ color: "#9da7c1", fontSize: 10 }}>{result.guardrail} {result.method}</p></>}
+      {result.tool === "company-lead-searches" && <><strong>Live configured public board vacancies</strong>{(result.public_board_vacancies || []).map((job: any) => <div key={job.url} style={{ borderTop: "1px solid #ffffff18", padding: 9 }}><strong>{job.title}</strong><p style={{ margin: "4px 0", fontSize: 11 }}>{job.company} · {job.location} · {job.source}</p><div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}><a href={job.url} target="_blank" rel="noreferrer" style={{ color: "#b6a4ff" }}>View employer listing ↗</a><button disabled={!!busy || (result.saved_urls || []).includes(job.url)} onClick={() => void savePublicLead(job)} style={button}>{(result.saved_urls || []).includes(job.url) ? "Saved to tracker" : "Save to tracker"}</button></div><p style={{ fontSize: 10, color: "#9da7c1" }}>{job.verification_note}</p></div>)}<p style={{ fontSize: 10, color: "#9da7c1" }}>{result.public_board_note}</p></>}
+      {result.tool === "offer-compare" && <><strong>Offer comparison · {result.currency}</strong><div>Offer A: recurring annual cash {result.offer_a.recurring_annual_cash.toLocaleString()} · first-year cash {result.offer_a.first_year_cash.toLocaleString()}</div><div>Offer B: recurring annual cash {result.offer_b.recurring_annual_cash.toLocaleString()} · first-year cash {result.offer_b.first_year_cash.toLocaleString()}</div><strong>{result.higher_first_year_cash} has higher first-year cash</strong><p>{result.notice}</p></>}
       {result.tool === "cover-letter" && <><textarea readOnly rows={16} value={result.cover_letter} style={{ ...field, whiteSpace: "pre-wrap" }} /><button style={button} onClick={() => void navigator.clipboard.writeText(result.cover_letter)}><Clipboard size={15} /> Copy cover letter</button><p style={{ color: "#9da7c1", fontSize: 10 }}>{result.method}</p></>}
       {result.tool === "resume-tailor" && <><p>Target role: <strong>{result.targeted_role}</strong> · Resume: {result.resume_filename}</p><strong>Skills already supported by your profile</strong><p>{(result.matched_skills || []).join(", ") || "No matching skills detected"}</p><strong>Skills not evidenced yet</strong><p>{(result.missing_skills || []).join(", ") || "No gaps detected by this keyword check"}</p>{(result.tailoring_sections || []).map((section: any) => <div key={section.section} style={{ borderTop: "1px solid #ffffff18", padding: "10px 0" }}><strong>{section.section}</strong><p>{section.action}</p><p style={{ color: "#9da7c1", fontSize: 11 }}>{Array.isArray(section.evidence) ? section.evidence.join(", ") : section.evidence}</p></div>)}<p style={{ color: "#9da7c1", fontSize: 10 }}>{result.truthfulness_guardrail} {result.method}</p></>}
       {result.tool === "interview" && <><p>Practice for: <strong>{result.role}</strong></p>{result.questions.map((q: any, i: number) => <div key={i} style={{ borderTop: "1px solid #ffffff18", padding: "10px 0" }}><span style={{ color: "#b6a4ff", fontSize: 10 }}>{q.category}</span><div>{i + 1}. {q.question}</div></div>)}</>}

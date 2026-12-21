@@ -11,7 +11,7 @@ SR JobPilot is an AI-assisted job discovery and application workspace built with
 - Gmail job-email intake using Google OAuth with read-only Gmail permission.
 - Job leads extracted from recent Gmail messages and stored per user.
 - Application preparation, persistent saved jobs, follow-up reminders, user-scoped review queue and manual employer-confirmation recording.
-- Career helpers for heuristic ATS checks, skill-gap roadmaps, cover-letter templates, interview question generation, answer-practice rubric feedback and scam-warning screening.
+- Career helpers for heuristic ATS checks, skill-gap roadmaps with saved weekly progress, cover-letter templates, interview question generation, answer-practice rubric feedback, scam-warning screening and user-entered offer comparison.
 - Encrypted Gmail refresh-token storage using Fernet.
 - Optional daily Gmail career digest, disabled by default and sent only after explicit user opt-in.
 
@@ -97,3 +97,15 @@ npm run dev
 - Configure exact production CORS origins.
 - Add database migrations before schema changes in production.
 - Complete provider-specific job source integrations and end-to-end tests before enabling any application submission workflow.
+
+
+## Learning plans and offer comparison
+
+Generated learning roadmaps are saved against the authenticated user's selected career profile. Weekly task completion is stored per plan and can be updated from the Career Insights screen. Offer comparison is a calculator for figures entered by the user; it is not salary-market research and excludes tax, equity, benefits, vesting and cost-of-living differences.
+
+Company lead research can also surface live vacancies from operator-configured public Greenhouse and Lever boards. These are public listings, not hidden vacancies; external application submission remains user-controlled.
+
+
+## Optional Render deployment
+
+The repository includes a Render Blueprint for the API and separate background worker. During Blueprint setup, provide the same PostgreSQL `DATABASE_URL` to both services, a strong `JWT_SECRET`, production `CORS_ORIGINS` and the required Gmail/SMTP values if those features are enabled. The worker runs separately from the web API; enabling it in the Blueprint does not bypass missing credentials or provider permissions. Review the service environment and deploy logs before enabling user background monitoring.

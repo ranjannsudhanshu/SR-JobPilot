@@ -6,6 +6,7 @@ from app.models.reporting import HRMessage, JobDiscoveryRun, FollowUpTask
 from app.models.agent_settings import AgentSettings
 from app.models.career_profile import CareerProfile
 from app.models.discovered_job import DiscoveredJob
+from app.models.career_learning_plan import CareerLearningPlan
 
 __all__ = [
     "User",
@@ -21,4 +22,5 @@ __all__ = [
     "AgentSettings",
     "CareerProfile",
     "DiscoveredJob",
+    "CareerLearningPlan",
 ]

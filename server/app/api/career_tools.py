@@ -7,8 +7,11 @@ from sqlalchemy.orm import Session
 from app.api.auth import get_current_user
 from app.db import get_db
 from app.models.career_profile import CareerProfile
+from app.models.automation import JobApplication
 from app.models.resume import ResumeDocument
 from app.models.user import User
+from app.models.career_learning_plan import CareerLearningPlan
+from app.services.jobs import discover_jobs
 
 router = APIRouter(prefix="/api/career-tools", tags=["Career Intelligence"])
 
@@ -348,7 +351,7 @@ def learning_roadmap(payload: dict = Body(...), current_user: User = Depends(get
         {"week": 11, "phase": "Application readiness", "tasks": ["Tailor your resume using only skills and outcomes you can demonstrate.", "Shortlist relevant openings and verify each on the employer's official careers page."]},
         {"week": 12, "phase": "Review and apply", "tasks": ["Review progress against the target role and update your portfolio evidence.", "Apply to suitable roles and track each application and follow-up date."]},
     ]
-    return {
+    response = {
         "success": True,
         "profile_id": profile.id,
         "target_role": target_role,
@@ -365,11 +368,68 @@ def learning_roadmap(payload: dict = Body(...), current_user: User = Depends(get
         "guardrail": "This is a suggested study plan, not a certification or job guarantee. Adjust the pace to your available time and only claim skills you can demonstrate.",
         "method": "Rule-based roadmap generated from your selected career profile, linked resume and target role.",
     }
+    saved = CareerLearningPlan(user_id=current_user.id, career_profile_id=profile.id, target_role=target_role, roadmap=response, completed_task_ids=[])
+    db.add(saved)
+    db.commit()
+    db.refresh(saved)
+    response["plan_id"] = saved.id
+    response["completed_task_ids"] = []
+    return response
 
+
+@router.get("/learning-roadmap/latest")
+def latest_learning_roadmap(profile_id: int | None = None, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    query = db.query(CareerLearningPlan).filter_by(user_id=current_user.id)
+    if profile_id is not None:
+        query = query.filter_by(career_profile_id=profile_id)
+    plan = query.order_by(CareerLearningPlan.created_at.desc()).first()
+    if not plan:
+        return {"success": True, "plan": None}
+    return {"success": True, "plan": {**plan.roadmap, "plan_id": plan.id, "completed_task_ids": plan.completed_task_ids or [], "created_at": plan.created_at}}
+
+
+@router.patch("/learning-roadmap/{plan_id}/progress")
+def update_learning_progress(plan_id: int, payload: dict = Body(...), current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    plan = db.query(CareerLearningPlan).filter_by(id=plan_id, user_id=current_user.id).first()
+    if not plan:
+        raise HTTPException(404, "Learning plan not found.")
+    task_id = str(payload.get("task_id") or "").strip()
+    match = re.fullmatch(r"week-(\d+)-task-(\d+)", task_id)
+    if not match:
+        raise HTTPException(422, "Invalid roadmap task identifier.")
+    week_number, task_number = int(match.group(1)), int(match.group(2))
+    week = next((item for item in (plan.roadmap.get("weekly_plan") or []) if item.get("week") == week_number), None)
+    if not week or task_number >= len(week.get("tasks") or []):
+        raise HTTPException(422, "Roadmap task does not exist in this plan.")
+    completed = payload.get("completed") is True
+    tasks = set(plan.completed_task_ids or [])
+    tasks.add(task_id) if completed else tasks.discard(task_id)
+    plan.completed_task_ids = sorted(tasks)
+    db.commit()
+    return {"success": True, "completed_task_ids": plan.completed_task_ids}
+
+
+@router.post("/offer-compare")
+def compare_offers(payload: dict = Body(...), current_user: User = Depends(get_current_user)):
+    def amount(key):
+        try:
+            value = float(payload.get(key, 0) or 0)
+        except (TypeError, ValueError):
+            raise HTTPException(422, f"{key} must be a valid number.")
+        if value < 0 or value > 1000000000:
+            raise HTTPException(422, f"{key} is outside the supported range.")
+        return value
+    a_base, a_variable, a_bonus = amount("a_base"), amount("a_variable"), amount("a_bonus")
+    b_base, b_variable, b_bonus = amount("b_base"), amount("b_variable"), amount("b_bonus")
+    a_recurring = a_base + a_variable
+    b_recurring = b_base + b_variable
+    a_first = a_recurring + a_bonus
+    b_first = b_recurring + b_bonus
+    return {"success": True, "currency": str(payload.get("currency") or "INR")[:8], "offer_a": {"recurring_annual_cash": round(a_recurring, 2), "first_year_cash": round(a_first, 2), "monthly_recurring_average": round(a_recurring / 12, 2)}, "offer_b": {"recurring_annual_cash": round(b_recurring, 2), "first_year_cash": round(b_first, 2), "monthly_recurring_average": round(b_recurring / 12, 2)}, "difference": {"first_year_cash_b_minus_a": round(b_first-a_first, 2), "recurring_annual_cash_b_minus_a": round(b_recurring-a_recurring, 2)}, "higher_first_year_cash": "Offer A" if a_first > b_first else "Offer B" if b_first > a_first else "Equal", "notice": "Calculation uses only figures you entered. Variable pay is not guaranteed; taxes, deductions, equity, benefits, vesting, location and cost of living are excluded. This is not market salary research."}
 
 
 @router.post("/company-lead-searches")
-def company_lead_searches(payload: dict = Body(...), current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+async def company_lead_searches(payload: dict = Body(...), current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     profile = get_profile(db, current_user.id, payload.get("profile_id"))
     role = str(payload.get("role") or profile.preferred_roles or profile.headline or "").strip()[:160]
     location = str(payload.get("location") or profile.preferred_location or "India").strip()[:120]
@@ -383,11 +443,52 @@ def company_lead_searches(payload: dict = Body(...), current_user: User = Depend
         ("Recently posted opportunities", f'"{role}" ("apply now" OR "job opening" OR vacancy) "{location}"'),
     ]
     results = [{"label": label, "query": query, "search_url": "https://www.google.com/search?" + urlencode({"q": query}), "classification": "unverified_research_lead"} for label, query in searches]
+    public_vacancies = []
+    provider_note = "No configured Greenhouse/Lever public boards returned matching vacancies."
+    try:
+        feed = await discover_jobs(search="", location="")
+        role_terms = [term for term in re.findall(r"[a-z0-9+#.]+", role.lower()) if len(term) > 2]
+        public_vacancies = [job for job in feed.get("jobs", []) if str(job.get("source", "")).startswith(("Greenhouse:", "Lever:")) and (not role_terms or any(term in (str(job.get("title", "")) + " " + str(job.get("description", "")) + " " + " ".join(job.get("tags", []))).lower() for term in role_terms)) and (location.lower() in str(job.get("location", "")).lower() or "remote" in str(job.get("location", "")).lower() or location.lower() in ("india", "remote", "anywhere"))][:40]
+        for job in public_vacancies:
+            job["classification"] = "publicly_listed_vacancy"
+            job["verification_note"] = "Public listing returned by a configured employer ATS board; verify it on the employer site before applying."
+        if public_vacancies:
+            provider_note = "Live public listings found on configured Greenhouse/Lever boards."
+    except Exception:
+        pass
     return {
         "success": True,
         "role": role,
         "location": location,
         "leads": results,
+        "public_board_vacancies": public_vacancies,
+        "public_board_note": provider_note,
         "notice": "These are targeted public-web research queries, not verified vacancies or confirmed hiring announcements. Open each result, verify it on the employer's official careers site, and check the posting date before applying.",
         "method": "Search-query generator; it does not scrape websites, contact recruiters or submit applications.",
     }
+
+
+@router.post("/company-lead-searches/save", status_code=201)
+def save_public_company_lead(payload: dict = Body(...), current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    company = str(payload.get("company") or "").strip()[:180]
+    title = str(payload.get("job_title") or "").strip()[:220]
+    url = str(payload.get("application_url") or "").strip()[:1500]
+    if not company or not title:
+        raise HTTPException(422, "Company and job title are required.")
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or not parsed.hostname or not parsed.hostname.endswith((".com", ".org", ".net", ".io", ".co", ".in", ".jobs")):
+        raise HTTPException(422, "Save only a valid HTTPS employer application URL.")
+    profile_id = payload.get("profile_id")
+    profile = get_profile(db, current_user.id, profile_id) if profile_id else None
+    resume_id = payload.get("resume_id")
+    resume = db.query(ResumeDocument).filter_by(id=resume_id, user_id=current_user.id, career_profile_id=profile.id).first() if resume_id and profile else None
+    if resume_id and not resume:
+        raise HTTPException(422, "The selected resume must belong to the selected career profile.")
+    existing = db.query(JobApplication).filter_by(user_id=current_user.id, application_url=url).first()
+    if existing:
+        return {"success": True, "already_saved": True, "application_id": existing.id, "message": "This listing is already in your application tracker."}
+    app = JobApplication(user_id=current_user.id, company=company, job_title=title, application_url=url, status="needs_review", career_profile_id=profile.id if profile else None, resume_document_id=resume.id if resume else None, notes="Saved from a configured public Greenhouse/Lever board. Verify vacancy and requirements on the employer site before applying.")
+    db.add(app)
+    db.commit()
+    db.refresh(app)
+    return {"success": True, "already_saved": False, "application_id": app.id, "message": "Public listing saved to your application review queue. No application was submitted."}
