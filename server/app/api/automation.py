@@ -21,7 +21,7 @@ from app.models.career_profile import CareerProfile
 from app.models.resume import ResumeDocument
 from app.models.user import User
 from app.services.gmail_jobs import encrypt_refresh_token, scan_gmail_jobs, scan_gmail_hr_messages
-from app.models.reporting import HRMessage
+from app.models.reporting import FollowUpTask, HRMessage
 
 
 router = APIRouter(prefix="/api/automation", tags=["Email job automation"])
@@ -230,7 +230,7 @@ def list_applications(current_user: User = Depends(get_current_user), db: Sessio
     rows = db.query(JobApplication).filter_by(user_id=current_user.id).order_by(JobApplication.updated_at.desc()).limit(200).all()
     return {"success": True, "applications": [{
         "id": x.id, "company": x.company, "job_title": x.job_title, "application_url": x.application_url,
-        "status": x.status, "notes": x.notes, "career_profile_id": x.career_profile_id, "resume_document_id": x.resume_document_id, "created_at": x.created_at, "updated_at": x.updated_at,
+        "status": x.status, "notes": x.notes, "career_profile_id": x.career_profile_id, "resume_document_id": x.resume_document_id, "created_at": x.created_at, "updated_at": x.updated_at, "source": "Email lead" if x.lead_id else ("Company/job link" if x.application_url else "Manual entry"),
     } for x in rows]}
 
 
@@ -337,3 +337,27 @@ def confirm_application_submission(application_id: int, payload: dict = Body(...
     db.commit()
     db.refresh(application)
     return {"success": True, "status": application.status, "message": "Submission confirmation recorded. SR JobPilot did not submit the external form."}
+
+
+
+@router.post("/applications/{application_id}/follow-up", status_code=201)
+def create_application_followup(application_id: int, payload: dict = Body(...), current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    application = db.query(JobApplication).filter_by(id=application_id, user_id=current_user.id).first()
+    if not application:
+        raise HTTPException(404, "Application not found.")
+    title = str(payload.get("title") or f"Follow up with {application.company} about {application.job_title}").strip()[:300]
+    if len(title) < 3:
+        raise HTTPException(422, "Follow-up title must contain at least 3 characters.")
+    try:
+        due_at = datetime.fromisoformat(str(payload.get("due_at", "")).replace("Z", "+00:00"))
+    except ValueError:
+        raise HTTPException(422, "Enter a valid follow-up date and time.")
+    if due_at.tzinfo is None:
+        raise HTTPException(422, "Follow-up date must include a timezone.")
+    if due_at <= datetime.now(timezone.utc):
+        raise HTTPException(422, "Follow-up date must be in the future.")
+    task = FollowUpTask(user_id=current_user.id, application_id=application.id, title=title, due_at=due_at)
+    db.add(task)
+    db.commit()
+    db.refresh(task)
+    return {"success": True, "follow_up": {"id": task.id, "title": task.title, "application_id": task.application_id, "due_at": task.due_at, "status": task.status}, "message": "Reminder created. No email or recruiter message was sent."}

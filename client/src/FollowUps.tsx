@@ -3,7 +3,7 @@ import { CalendarClock, CheckCircle2, Plus, RefreshCw } from "lucide-react";
 import { useAuth } from "./AuthGate";
 
 const API = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8001";
-type FollowUp = { id: number; title: string; application_id?: number | null; due_at: string; status: string };
+type FollowUp = { id: number; title: string; application_id?: number | null; application_label?: string | null; due_at: string; status: string };
 type Application = { id: number; company: string; job_title: string };
 
 export default function FollowUps() {
@@ -82,7 +82,7 @@ export default function FollowUps() {
     <section style={panel}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}><h3 style={{ margin: 0 }}>Your reminders</h3><button onClick={() => void load()} style={{ background: "#242b46", border: "1px solid #414a6d", color: "#dcd8ff", borderRadius: 8, padding: "8px 11px", cursor: "pointer" }}><RefreshCw size={14}/></button></div>
       {loading ? <p style={{ color: "#9da7c1" }}>Loading reminders…</p> : ordered.length === 0 ? <p style={{ color: "#9da7c1", fontSize: 12 }}>No reminders yet. Create one above.</p> : ordered.map(item => <div key={item.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "14px 0", borderTop: "1px solid #ffffff14" }}>
-        <div><strong style={{ fontSize: 12, textDecoration: item.status === "completed" ? "line-through" : "none" }}>{item.title}</strong><div style={{ color: "#9da7c1", fontSize: 10, marginTop: 5 }}>{new Date(item.due_at).toLocaleString()} · {item.status}</div></div>
+        <div><strong style={{ fontSize: 12, textDecoration: item.status === "completed" ? "line-through" : "none" }}>{item.title}</strong><div style={{ color: "#9da7c1", fontSize: 10, marginTop: 5 }}>{new Date(item.due_at).toLocaleString()} · {item.status}{item.application_label ? " · " + item.application_label : ""}</div></div>
         {item.status !== "completed" && <button disabled={busy} onClick={() => void complete(item.id)} style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "#4bcb9a12", border: "1px solid #4bcb9a44", color: "#8ce0ba", borderRadius: 8, padding: "8px 10px", cursor: "pointer", whiteSpace: "nowrap" }}><CheckCircle2 size={14}/> Complete</button>}
       </div>)}
     </section>

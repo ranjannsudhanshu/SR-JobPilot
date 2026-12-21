@@ -70,7 +70,7 @@ class FollowUpCreate(BaseModel):
 @router.get("/follow-ups")
 def list_followups(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     rows = db.query(FollowUpTask).filter_by(user_id=current_user.id).order_by(FollowUpTask.due_at.asc()).limit(200).all()
-    return {"success": True, "follow_ups": [{"id": x.id, "title": x.title, "application_id": x.application_id, "due_at": x.due_at, "status": x.status} for x in rows]}
+    app_ids = [x.application_id for x in rows if x.application_id is not None]\n    applications = {x.id: x for x in db.query(JobApplication).filter(JobApplication.user_id == current_user.id, JobApplication.id.in_(app_ids)).all()} if app_ids else {}\n    return {"success": True, "follow_ups": [{"id": x.id, "title": x.title, "application_id": x.application_id, "application_label": (applications[x.application_id].company + " — " + applications[x.application_id].job_title) if x.application_id in applications else None, "due_at": x.due_at, "status": x.status} for x in rows]}
 
 
 @router.post("/follow-ups", status_code=201)
