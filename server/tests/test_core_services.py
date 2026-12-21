@@ -225,3 +225,29 @@ def test_docx_extractor_rejects_excessive_uncompressed_archive(tmp_path):
     with pytest.raises(HTTPException) as too_large:
         extract_resume_text("resume.docx", archive.getvalue())
     assert too_large.value.status_code == 413
+
+
+
+def test_resume_filename_sanitization_removes_windows_unsafe_characters_and_bounds_long_suffix():
+    from app.services.resumes import sanitize_resume_filename
+
+    cleaned = sanitize_resume_filename('candidate<>:"|?*.pdf')
+    assert cleaned == "candidate.pdf"
+    long_suffix = "resume." + ("x" * 300)
+    result = sanitize_resume_filename(long_suffix)
+    assert len(result) <= 255
+    assert not result.endswith("x" * 300)
+
+
+def test_docx_extractor_rejects_excessive_archive_entry_count():
+    import io
+    import zipfile
+    from app.services.resumes import extract_resume_text
+
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_STORED) as output:
+        for index in range(2001):
+            output.writestr(f"entry-{index}.txt", b"x")
+    with pytest.raises(HTTPException) as too_many:
+        extract_resume_text("resume.docx", archive.getvalue())
+    assert too_many.value.status_code == 413

@@ -26,12 +26,18 @@ def sanitize_resume_filename(filename: str | None) -> str:
     safe_name = normalized.rsplit("/", 1)[-1].strip()
     if not safe_name or safe_name in {".", ".."}:
         raise HTTPException(400, "Please select a resume file.")
-    safe_name = re.sub(r"[\x00-\x1f\x7f]", "", safe_name)
+    safe_name = re.sub(r'[\\x00-\\x1f\\x7f<>:"|?*]', "", safe_name)
+    safe_name = safe_name.rstrip(" .")
     if not safe_name or safe_name in {".", ".."}:
         raise HTTPException(400, "Please select a valid resume filename.")
     suffix = Path(safe_name).suffix
+    # An attacker-controlled, extremely long suffix must not defeat the filename cap.
+    if len(suffix) > 16:
+        suffix = ""
     if len(safe_name) > 255:
-        safe_name = safe_name[:255 - len(suffix)] + suffix
+        original_suffix = Path(safe_name).suffix
+        stem = safe_name[:-len(original_suffix)] if original_suffix else safe_name
+        safe_name = stem[:255 - len(suffix)] + suffix
     return safe_name
 
 
