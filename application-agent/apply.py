@@ -20,7 +20,7 @@ from playwright.sync_api import sync_playwright
 PROTECTED_WORDS = re.compile(
     r"captcha|one.?time|otp|password|authorize|authorization|consent|"
     r"eligib|sponsor|visa|disabil|veteran|gender|race|ethnic|"
-    r"criminal|background.?check|terms|privacy|certif|agree|"
+    r"criminal|background.?check|terms|privacy|agree|company|employer|recruiter|referrer|emergency|",
     r"submit|apply now",
     re.I,
 )
@@ -60,7 +60,7 @@ def field_value(metadata, candidate):
         (r"full name|your name|name", "full_name"),
         (r"linkedin", "linkedin"),
         (r"portfolio|github|personal website|website", "portfolio"),
-        (r"location|city|address", "location"),
+
         (r"headline|professional title", "headline"),
         (r"summary|about|profile", "summary"),
         (r"education|school|university", "education"),
