@@ -92,10 +92,16 @@ def submit_candidates(page):
         try:
             if not control.is_visible() or not control.is_enabled():
                 continue
-            label = control.evaluate(
-                """el => (el.innerText || el.value || el.getAttribute('aria-label') || '').trim()"""
+            metadata = control.evaluate(
+                """el => ({
+                  label: (el.innerText || el.value || el.getAttribute('aria-label') || '').trim(),
+                  type: el.type || '',
+                  insideForm: Boolean(el.closest('form'))
+                })"""
             )
-            if is_safe_submit_label(label):
+            control_type = metadata["type"] if metadata["insideForm"] else ""
+            label = metadata["label"]
+            if is_safe_submit_label(label, control_type):
                 candidates.append((control, label))
         except Exception:
             continue
