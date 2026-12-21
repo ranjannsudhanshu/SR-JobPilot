@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     smtp_password: str | None = None
     smtp_from_email: str | None = None
     frontend_url: str = "http://127.0.0.1:5173"
+    # Comma-separated administrator email allowlist; never controlled by public signup.
+    admin_emails: str = ""
 
     gmail_client_id: str | None = None
     gmail_client_secret: str | None = None
