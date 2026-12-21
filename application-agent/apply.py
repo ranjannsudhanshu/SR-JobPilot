@@ -80,7 +80,8 @@ def run(package_path: Path):
     package = json.loads(package_path.read_text(encoding="utf-8"))
     target = safe_target(package)
     resume = package["resume"]
-    resume_path = package_path.with_name(Path(resume["filename"]).name)
+    resume_suffix = Path(resume["filename"]).suffix.lower()
+    resume_path = package_path.with_name(f"sr-jobpilot-resume-{package['application']['id']}{resume_suffix}")
     resume_path.write_bytes(base64.b64decode(resume["base64"], validate=True))
     candidate = package["candidate"]
     filled = []
