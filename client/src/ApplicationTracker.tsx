@@ -7,7 +7,7 @@ type Application = { id: number; company: string; job_title: string; application
 type Profile = { id: number; profile_name: string; is_default: boolean };
 type Resume = { id: number; filename: string; career_profile_id: number | null; profile_name?: string | null };
 const statuses = ["planning", "needs_review", "approved_to_apply", "applied", "interview", "rejected", "offer", "withdrawn"];
-const label = (value: string) => value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+const label = (value: string) => value.replace(/_/g, " ").replace(/\b\w/g, (letter: string) => letter.toUpperCase());
 
 export default function ApplicationTracker() {
   const { token } = useAuth();
