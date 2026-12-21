@@ -16,6 +16,10 @@ class Settings(BaseSettings):
     gmail_redirect_uri: str | None = None
     gmail_token_encryption_key: str | None = None
 
+    # Comma-separated public ATS board identifiers configured by the operator.
+    greenhouse_boards: str = ""
+    lever_sites: str = ""
+
     cors_origins: list[str] = [
         "http://localhost:5173",
         "http://127.0.0.1:5173",
