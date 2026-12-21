@@ -14,7 +14,8 @@ export default function CareerTools({ mode }: Props) {
   const [profileId, setProfileId] = useState<number | "">("");
   const [resumeId, setResumeId] = useState<number | "">("");
   const [role, setRole] = useState("");
-  const [company, setCompany] = useState("");\n  const [location, setLocation] = useState("");
+  const [company, setCompany] = useState("");
+  const [location, setLocation] = useState("");
   const [description, setDescription] = useState("");
   const [interviewQuestion, setInterviewQuestion] = useState("");
   const [interviewAnswer, setInterviewAnswer] = useState("");
@@ -72,7 +73,9 @@ export default function CareerTools({ mode }: Props) {
       {isInterview ? <><button disabled={!!busy || !profileId} onClick={() => void run("interview")} style={button}><MessageCircle size={16} /> {busy ? "Preparing…" : "Generate interview questions"}</button><div style={{ borderTop: "1px solid #ffffff20", paddingTop: 12, display: "grid", gap: 9 }}><strong>Practice an answer</strong>{label("Interview question", interviewQuestion, setInterviewQuestion, "Paste one question from your interview practice…", true)}{label("Your answer", interviewAnswer, setInterviewAnswer, "Write how you would answer in a real interview…", true)}<button disabled={!!busy || !profileId || interviewQuestion.trim().length < 8 || interviewAnswer.trim().length < 30} onClick={() => void run("interview/evaluate")} style={button}><Target size={15} /> {busy ? "Reviewing…" : "Evaluate my answer"}</button></div></> :
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button disabled={!!busy || !profileId} onClick={() => void run("ats")} style={button}><FileCheck2 size={15} /> ATS check</button>
-          <button disabled={!!busy || !profileId} onClick={() => void run("skill-gap")} style={button}><Target size={15} /> Skill gap</button>\n          <button disabled={!!busy || !profileId} onClick={() => void run("learning-roadmap")} style={button}><BookOpen size={15} /> 90-day roadmap</button>\n          <button disabled={!!busy || !profileId} onClick={() => void run("company-lead-searches")} style={button}><Sparkles size={15} /> Find company leads</button>
+          <button disabled={!!busy || !profileId} onClick={() => void run("skill-gap")} style={button}><Target size={15} /> Skill gap</button>
+          <button disabled={!!busy || !profileId} onClick={() => void run("learning-roadmap")} style={button}><BookOpen size={15} /> 90-day roadmap</button>
+          <button disabled={!!busy || !profileId} onClick={() => void run("company-lead-searches")} style={button}><Sparkles size={15} /> Find company leads</button>
           <button disabled={!!busy || !profileId || !resumeId || description.trim().length < 80} onClick={() => void run("resume-tailor")} style={button}><FileCheck2 size={15} /> Tailor resume</button>
           <button disabled={!!busy || !profileId} onClick={() => void run("cover-letter")} style={button}><BookOpen size={15} /> Cover letter</button>
           <button disabled={!!busy} onClick={() => void run("scam-check")} style={{ ...button, background: "#9a6332" }}><ShieldAlert size={15} /> Scam check</button>
