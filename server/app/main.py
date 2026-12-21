@@ -67,5 +67,5 @@ def health():
     return {
         "status": "healthy",
         "database": "configured",
-        "features": ["authentication", "resume-analysis", "multi-source-job-discovery", "gmail-job-intake", "hr-reply-classification", "daily-reports", "follow-up-reminders", "cloud-agent-settings", "multi-career-profiles", "profile-linked-resumes", "ats-check", "skill-gap-analysis", "cover-letter-templates", "interview-question-bank", "job-scam-screening"],
+        "features": ["authentication", "resume-analysis", "multi-source-job-discovery", "gmail-job-intake", "hr-reply-classification", "daily-reports", "follow-up-reminders", "cloud-agent-settings", "multi-career-profiles", "profile-linked-resumes", "ats-check", "skill-gap-analysis", "cover-letter-templates", "interview-question-bank", "job-scam-screening", "salary-source-research", "user-approved-gmail-replies", "shared-redis-rate-limits"],
     }

@@ -492,3 +492,21 @@ def save_public_company_lead(payload: dict = Body(...), current_user: User = Dep
     db.commit()
     db.refresh(app)
     return {"success": True, "already_saved": False, "application_id": app.id, "message": "Public listing saved to your application review queue. No application was submitted."}
+
+
+@router.post("/salary-research")
+def salary_research(payload: dict = Body(...), current_user: User = Depends(get_current_user)):
+    role = str(payload.get("role") or "").strip()[:160]
+    location = str(payload.get("location") or "India").strip()[:120]
+    level = str(payload.get("experience_level") or "entry level").strip()[:80]
+    if len(role) < 2:
+        raise HTTPException(422, "Enter a target job role for salary research.")
+    query = f'"{role}" salary {level} {location}'
+    sources = [
+        ("AmbitionBox", "ambitionbox.com", f'site:ambitionbox.com/salaries "{role}" "{location}"'),
+        ("Glassdoor", "glassdoor.co.in", f'site:glassdoor.co.in/Salaries "{role}" "{location}"'),
+        ("Indeed Salaries", "in.indeed.com", f'site:in.indeed.com/career "{role}" salaries "{location}"'),
+        ("Levels.fyi", "levels.fyi", f'site:levels.fyi "{role}" "{location}" salary'),
+        ("PayScale", "payscale.com", f'site:payscale.com/research "{role}" "{location}" salary'),
+    ]
+    return {"success": True, "role": role, "location": location, "experience_level": level, "sources": [{"name": name, "domain": domain, "query": q, "search_url": "https://www.google.com/search?" + urlencode({"q": q})} for name, domain, q in sources], "general_search_url": "https://www.google.com/search?" + urlencode({"q": query}), "notice": "SR JobPilot does not invent salary ranges or scrape unverified compensation data. Open several sources, compare the same city, experience level, role and date, and treat self-reported figures as estimates. Total compensation may include variable pay, equity and benefits."}

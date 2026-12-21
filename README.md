@@ -109,3 +109,14 @@ Company lead research can also surface live vacancies from operator-configured p
 ## Optional Render deployment
 
 The repository includes a Render Blueprint for the API and separate background worker. During Blueprint setup, provide the same PostgreSQL `DATABASE_URL` to both services, a strong `JWT_SECRET`, production `CORS_ORIGINS` and the required Gmail/SMTP values if those features are enabled. The worker runs separately from the web API; enabling it in the Blueprint does not bypass missing credentials or provider permissions. Review the service environment and deploy logs before enabling user background monitoring.
+
+
+## Recruiter reply workflow and salary research
+
+Gmail recruiter messages can be classified and displayed with editable reply drafts. Replies are sent only from an explicit per-message confirmation; there is no background auto-reply. Interview scheduling, offer acceptance and compensation commitments must be reviewed and authored by the user. Gmail sending requires the approved OAuth send scope and Google OAuth app configuration.
+
+Salary research opens searches on multiple compensation sources rather than inventing a market range. Compare role, city, seniority, posting date and total-compensation components before making decisions. Offer comparison only calculates figures entered by the user.
+
+## Production rate limiting
+
+For multi-instance production deployments, configure `REDIS_URL` on the API service. Redis-backed counters are shared across API replicas. Without it, the API uses process-local limits, which are suitable only for a single instance or development. If configured Redis is unavailable, authentication endpoints fail closed with HTTP 503.

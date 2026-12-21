@@ -6,6 +6,7 @@ type Lead = { id:number; sender:string; subject:string; company:string; job_titl
 type Application = { id:number; company:string; job_title:string; application_url:string|null; status:string };
 type Profile = { id:number; profile_name:string; is_default:boolean };
 type Resume = { id:number; filename:string; career_profile_id:number|null };
+type HRMessage = { id:number; sender:string; subject:string; snippet:string; category:string; received_at:string|null };
 
 export default function EmailAutomation() {
   const [token,setToken] = useState(() => localStorage.getItem("srjp_access_token") || "");
@@ -17,6 +18,9 @@ export default function EmailAutomation() {
   const [gmailEmail,setGmailEmail] = useState("");
   const [leads,setLeads] = useState<Lead[]>([]);
   const [applications,setApplications] = useState<Application[]>([]);
+  const [hrMessages,setHrMessages] = useState<HRMessage[]>([]);
+  const [replyDrafts,setReplyDrafts] = useState<Record<number,string>>({});
+  const [sentReplyIds,setSentReplyIds] = useState<number[]>([]);
   const [profiles,setProfiles] = useState<Profile[]>([]);
   const [resumes,setResumes] = useState<Resume[]>([]);
   const [profileId,setProfileId] = useState<number | "">("");
@@ -41,8 +45,8 @@ export default function EmailAutomation() {
     try {
       const status = await request("/api/automation/gmail/status");
       setConnected(status.connected); setGmailEmail(status.email || "");
-      const [leadData,appData,profileData,resumeData] = await Promise.all([request("/api/automation/leads"),request("/api/automation/applications"),request("/api/career-profiles/"),request("/api/resume/list")]);
-      setLeads(leadData.leads || []); setApplications(appData.applications || []);
+      const [leadData,appData,hrData,profileData,resumeData] = await Promise.all([request("/api/automation/leads"),request("/api/automation/applications"),request("/api/automation/hr-messages"),request("/api/career-profiles/"),request("/api/resume/list")]);
+      setLeads(leadData.leads || []); setApplications(appData.applications || []); setHrMessages(hrData.messages || []);
       const profileRows:Profile[] = profileData.profiles || []; const resumeRows:Resume[] = resumeData.resumes || [];
       setProfiles(profileRows); setResumes(resumeRows);
       const active = profileRows.find(p => p.id === profileId) || profileRows.find(p => p.is_default) || profileRows[0];
@@ -95,6 +99,29 @@ export default function EmailAutomation() {
     finally { setBusy(""); }
   }
 
+
+  async function scanReplies() {
+    setBusy("replies"); setError(""); setMessage("");
+    try { const data = await request("/api/automation/gmail/scan-replies", { method: "POST" }); setMessage("Recruiter inbox scan complete. " + (data.new_hr_messages ?? 0) + " new replies found."); await refresh(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Could not scan recruiter replies."); }
+    finally { setBusy(""); }
+  }
+
+  function defaultReply(item: HRMessage) {
+    if (item.category === "interview") return "Dear Hiring Team,\\n\\nThank you for considering my application and inviting me to interview. I appreciate the opportunity. I will review the details and confirm my availability after checking the proposed schedule.\\n\\nRegards";
+    if (item.category === "rejection") return "Dear Hiring Team,\\n\\nThank you for letting me know and for considering my application. I appreciate your time and wish your team the best.\\n\\nRegards";
+    return "Dear Hiring Team,\\n\\nThank you for the update and for considering my application. I appreciate your time. Please let me know if you need any additional information from me.\\n\\nRegards";
+  }
+
+  async function sendReply(item: HRMessage) {
+    const body = replyDrafts[item.id] ?? defaultReply(item);
+    if (!window.confirm("Send this reply to " + item.sender + "? Review the complete message before confirming.")) return;
+    setBusy("reply-" + item.id); setError(""); setMessage("");
+    try { const data = await request("/api/automation/hr-messages/" + item.id + "/reply", { method: "POST", body: JSON.stringify({ body, confirm_send: true }) }); setSentReplyIds(ids => [...ids, item.id]); setMessage(data.message || "Reply sent."); }
+    catch (e) { setError(e instanceof Error ? e.message : "Reply could not be sent."); }
+    finally { setBusy(""); }
+  }
+
   async function disconnect() {
     setBusy("disconnect");
     try { await request("/api/automation/gmail/disconnect",{method:"DELETE"}); setConnected(false); setGmailEmail(""); setMessage("Gmail disconnected from SR JobPilot."); }
@@ -102,7 +129,7 @@ export default function EmailAutomation() {
     finally { setBusy(""); }
   }
 
-  function signOut() { localStorage.removeItem("srjp_access_token"); setToken(""); setConnected(false); setLeads([]); setApplications([]); }
+  function signOut() { localStorage.removeItem("srjp_access_token"); setToken(""); setConnected(false); setLeads([]); setApplications([]); setHrMessages([]); }
 
   return <section className="jp-email-page">
     <div className="jp-email-hero"><div className="jp-email-hero-icon"><Mail size={27}/></div><div><div className="jp-eyebrow">EMAIL-POWERED JOB DISCOVERY</div><h2>Your inbox. <span>Your next opportunity.</span></h2><p>Connect Gmail to detect job leads and send application emails with your selected resume after explicit confirmation.</p></div></div>
@@ -132,6 +159,11 @@ export default function EmailAutomation() {
           <button className="jp-primary-button" disabled={busy==="send"||!connected} onClick={()=>void sendApplicationEmail()}><Mail size={15}/>{busy==="send"?"Sending…":"Review and send with resume"}</button>
           <p style={{fontSize:11,color:"#9da7c1"}}>If Gmail was connected before send permission was added, disconnect and reconnect it, then approve the updated Google consent screen. Automatic background sending is disabled.</p>
         </div>
+      </div>
+
+      <div className="jp-panel"><div className="jp-panel-heading"><div><h3>Recruiter replies & interview updates</h3><p>{hrMessages.length} classified messages · drafts stay editable and are never sent automatically</p></div><div className="jp-email-actions"><button className="jp-secondary-button" disabled={!connected||busy==="replies"} onClick={()=>void scanReplies()}><RefreshCw size={14}/>{busy==="replies"?"Scanning…":"Scan replies"}</button></div></div>
+        {hrMessages.length===0?<div className="jp-email-empty small">No recruiter replies found. Connect Gmail and scan replies.</div>:<div className="jp-email-list">{hrMessages.map(item=><article className="jp-email-lead" key={item.id} style={{alignItems:"stretch"}}><div style={{flex:1,display:"grid",gap:7}}><strong>{item.category.replace(/_/g," ")} · {item.subject}</strong><span>{item.sender} · {item.received_at?new Date(item.received_at).toLocaleString():"Date unavailable"}</span><small>{item.snippet}</small><textarea rows={4} value={replyDrafts[item.id] ?? defaultReply(item)} onChange={e=>setReplyDrafts(v=>({...v,[item.id]:e.target.value}))} style={{width:"100%",boxSizing:"border-box",background:"#0c1020",color:"#edf0ff",border:"1px solid #303650",borderRadius:8,padding:10,fontSize:11}}/><button disabled={!connected||busy==="reply-"+item.id||sentReplyIds.includes(item.id)} onClick={()=>void sendReply(item)}>{sentReplyIds.includes(item.id)?"Reply sent":busy==="reply-"+item.id?"Sending…":"Review & send reply"}</button></div></article>)}</div>}
+        <p style={{fontSize:10,color:"#9da7c1"}}>Interview scheduling, salary negotiation, accepting offers and legal commitments should be written and approved by you. JobPilot only sends after you review and confirm each reply.</p>
       </div>
       <div className="jp-email-grid">
         <div className="jp-panel"><div className="jp-panel-heading"><div><h3>Detected job leads</h3><p>{leads.length} messages identified from your inbox</p></div><BriefcaseBusiness/></div>

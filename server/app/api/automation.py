@@ -4,6 +4,7 @@ import re
 from email.mime.application import MIMEApplication
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from email.utils import parseaddr
 from pathlib import Path
 from urllib.parse import urlencode, urlparse
 
@@ -186,6 +187,60 @@ async def scan_hr_replies(current_user: User = Depends(get_current_user), db: Se
     if not connection:
         raise HTTPException(400, "Connect Gmail before scanning HR replies.")
     return await scan_gmail_hr_messages(db, connection, current_user.id)
+
+
+@router.post("/hr-messages/{message_id}/reply")
+async def reply_to_hr_message(message_id: int, payload: dict = Body(...), current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if payload.get("confirm_send") is not True:
+        raise HTTPException(400, "Explicit confirmation is required before sending a recruiter reply.")
+    body = str(payload.get("body") or "").strip()
+    if len(body) < 10 or len(body) > 5000:
+        raise HTTPException(422, "Reply must contain between 10 and 5,000 characters.")
+    row = db.query(HRMessage).filter_by(id=message_id, user_id=current_user.id).first()
+    if not row:
+        raise HTTPException(404, "HR message not found.")
+    connection = db.query(GmailConnection).filter_by(user_id=current_user.id).first()
+    if not connection:
+        raise HTTPException(400, "Connect Gmail before replying.")
+    if not settings.gmail_client_id or not settings.gmail_client_secret:
+        raise HTTPException(503, "Gmail OAuth is not configured.")
+    from app.services.gmail_jobs import decrypt_refresh_token
+    async with httpx.AsyncClient(timeout=30) as client:
+        token_response = await client.post(GOOGLE_TOKEN, data={"client_id": settings.gmail_client_id, "client_secret": settings.gmail_client_secret, "refresh_token": decrypt_refresh_token(connection.refresh_token_encrypted), "grant_type": "refresh_token"})
+        if token_response.is_error:
+            raise HTTPException(502, "Gmail token refresh failed. Reconnect Gmail.")
+        access_token = token_response.json().get("access_token")
+        if not access_token:
+            raise HTTPException(502, "Google did not return an access token.")
+        headers = {"Authorization": f"Bearer {access_token}"}
+        original_response = await client.get(f"{GMAIL_API}/messages/{row.gmail_message_id}", headers=headers, params={"format": "metadata", "metadataHeaders": ["From", "Reply-To", "Subject", "Message-ID", "References"]})
+        if original_response.is_error:
+            raise HTTPException(502, "Could not load the original recruiter email. Reconnect Gmail and scan replies again.")
+        original = original_response.json()
+        original_headers = (original.get("payload") or {}).get("headers") or []
+        header_map = {item.get("name", "").lower(): item.get("value", "") for item in original_headers}
+        recipient = parseaddr(header_map.get("reply-to") or row.sender)[1]
+        if not re.fullmatch(r"[^@\\s]+@[^@\\s]+\\.[^@\\s]+", recipient):
+            raise HTTPException(422, "The original message does not contain a valid reply address.")
+        subject = header_map.get("subject") or row.subject or "Re: your application"
+        if not subject.lower().startswith("re:"):
+            subject = "Re: " + subject
+        message = MIMEText(body, "plain", "utf-8")
+        message["To"] = recipient
+        message["From"] = connection.gmail_email
+        message["Subject"] = subject[:250]
+        if header_map.get("message-id"):
+            message["In-Reply-To"] = header_map["message-id"]
+            references = (header_map.get("references", "") + " " + header_map["message-id"]).strip()
+            message["References"] = references[:1500]
+        raw = base64.urlsafe_b64encode(message.as_bytes()).decode("ascii").rstrip("=")
+        sent = await client.post(f"{GMAIL_API}/messages/send", headers=headers, json={"raw": raw, "threadId": original.get("threadId")})
+        if sent.status_code == 403:
+            raise HTTPException(403, "Gmail send permission is missing. Disconnect and reconnect Gmail, then approve sending permission.")
+        if sent.is_error:
+            raise HTTPException(502, "Gmail could not send this reply.")
+        result = sent.json()
+    return {"success": True, "message_id": result.get("id"), "thread_id": result.get("threadId"), "recipient": recipient, "message": "Gmail confirmed the reply was sent."}
 
 
 @router.get("/hr-messages")
