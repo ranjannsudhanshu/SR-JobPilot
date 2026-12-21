@@ -10,6 +10,7 @@ from app.models.agent_settings import AgentSettings
 from app.models.automation import GmailConnection
 from app.models.reporting import JobDiscoveryRun
 from app.models.resume import ResumeDocument
+from app.models.career_profile import CareerProfile
 from app.models.user import CandidateProfile
 from app.services.gmail_jobs import scan_gmail_hr_messages, scan_gmail_jobs
 from app.services.jobs import discover_jobs
@@ -37,20 +38,35 @@ def run_agent_cycle():
                 prefs.last_search_at, timedelta(hours=prefs.search_interval_hours or 6)
             ):
                 try:
-                    profile = db.query(CandidateProfile).filter_by(user_id=user_id).first()
-                    resume = db.query(ResumeDocument).filter_by(user_id=user_id).order_by(ResumeDocument.uploaded_at.desc()).first()
-                    skills_text = (profile.skills if profile and profile.skills else "") or (resume.extracted_text if resume else "")
-                    skills = [x.strip() for x in skills_text.replace("\n", ",").split(",") if len(x.strip()) > 1]
-                    result = asyncio.run(discover_jobs(
-                        category="all",
-                        location=profile.preferred_location if profile and profile.preferred_location else "",
-                        remote=True if profile and "remote" in (profile.preferred_job_type or "").lower() else None,
-                        skills=skills[:40],
-                    ))
-                    db.add(JobDiscoveryRun(user_id=user_id, source="cloud_multi_source", jobs_found=result.get("total", len(result.get("jobs", [])))))
+                    profiles = db.query(CareerProfile).filter_by(user_id=user_id).all()
+                    if not profiles:
+                        legacy = db.query(CandidateProfile).filter_by(user_id=user_id).first()
+                        fallback = CareerProfile(user_id=user_id, profile_name="Primary Career Profile", is_default=True)
+                        if legacy:
+                            for field in ("headline", "education", "skills", "experience", "projects", "preferred_location", "preferred_job_type"):
+                                setattr(fallback, field, getattr(legacy, field, None))
+                        db.add(fallback)
+                        db.flush()
+                        profiles = [fallback]
+                    total_found = 0
+                    for profile in profiles:
+                        resume = db.query(ResumeDocument).filter_by(user_id=user_id, career_profile_id=profile.id).order_by(ResumeDocument.uploaded_at.desc()).first()
+                        skills_text = (profile.skills or "") or (resume.extracted_text if resume else "")
+                        skills = [x.strip() for x in skills_text.replace("\\n", ",").split(",") if len(x.strip()) > 1]
+                        result = asyncio.run(discover_jobs(
+                            search=(profile.preferred_roles or "").replace("\\n", " ").strip(),
+                            category="all",
+                            location=profile.preferred_location or "",
+                            remote=True if (profile.work_mode or "").lower() == "remote" or "remote" in (profile.preferred_job_type or "").lower() else None,
+                            skills=skills[:40],
+                        ))
+                        found = result.get("total", len(result.get("jobs", [])))
+                        total_found += found
+                        db.add(JobDiscoveryRun(user_id=user_id, source=f"cloud_profile_{profile.id}", jobs_found=found))
+                        logger.info("Background search completed for user_id=%s profile_id=%s; jobs=%s", user_id, profile.id, found)
                     prefs.last_search_at = datetime.now(timezone.utc)
                     db.commit()
-                    logger.info("Background search completed for user_id=%s; jobs=%s", user_id, result.get("total", 0))
+                    logger.info("Background searches completed for user_id=%s; profiles=%s jobs=%s", user_id, len(profiles), total_found)
                 except Exception:
                     db.rollback()
                     logger.exception("Background search failed for user_id=%s", user_id)
