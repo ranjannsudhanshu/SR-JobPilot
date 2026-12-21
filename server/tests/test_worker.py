@@ -76,3 +76,30 @@ def test_worker_is_due_handles_naive_and_aware_timestamps():
     assert is_due(None, timedelta(hours=1))
     assert is_due(datetime.now(timezone.utc) - timedelta(hours=2), timedelta(hours=1))
     assert is_due(datetime.utcnow() - timedelta(hours=2), timedelta(hours=1))
+
+
+def test_retry_delay_uses_exponential_backoff_and_cap():
+    from app.worker import retry_delay
+
+    assert retry_delay(1).total_seconds() == 15 * 60
+    assert retry_delay(2).total_seconds() == 30 * 60
+    assert retry_delay(3).total_seconds() == 60 * 60
+    assert retry_delay(20).total_seconds() == 6 * 60 * 60
+
+
+def test_retry_due_respects_persisted_retry_timestamp():
+    from datetime import datetime, timedelta, timezone
+    from app.worker import is_retry_due
+
+    now = datetime.now(timezone.utc)
+    assert is_retry_due(None, now)
+    assert not is_retry_due(now + timedelta(minutes=5), now)
+    assert is_retry_due(now - timedelta(minutes=1), now)
+
+
+def test_retry_due_normalizes_naive_timestamp_as_utc():
+    from datetime import datetime, timedelta, timezone
+    from app.worker import is_retry_due
+
+    now = datetime.now(timezone.utc)
+    assert is_retry_due(datetime.utcnow() - timedelta(minutes=2), now)

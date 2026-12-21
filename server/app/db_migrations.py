@@ -31,6 +31,9 @@ def run_additive_migrations():
         "agent_settings": [
             ("daily_digest_email_enabled", "BOOLEAN NOT NULL DEFAULT FALSE"),
             ("last_daily_digest_at", "TIMESTAMP"),
+            ("search_failure_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("search_retry_after", "TIMESTAMP"),
+            ("search_lock_until", "TIMESTAMP"),
         ],
     }
     with engine.begin() as connection:

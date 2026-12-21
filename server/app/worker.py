@@ -7,6 +7,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 from apscheduler.schedulers.blocking import BlockingScheduler
+from sqlalchemy import or_, update
 from sqlalchemy.orm import Session
 
 from app.db import SessionLocal
@@ -25,6 +26,58 @@ from app.services.skill_extraction import extract_skills
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("sr-jobpilot-worker")
+
+
+SEARCH_LOCK_MINUTES = 45
+SEARCH_RETRY_BASE_MINUTES = 15
+SEARCH_RETRY_MAX_MINUTES = 360
+
+
+def retry_delay(failure_count: int) -> timedelta:
+    """Exponential retry delay capped at six hours."""
+    failures = max(1, int(failure_count or 1))
+    minutes = min(SEARCH_RETRY_BASE_MINUTES * (2 ** min(failures - 1, 8)), SEARCH_RETRY_MAX_MINUTES)
+    return timedelta(minutes=minutes)
+
+
+def is_retry_due(retry_after: datetime | None, now: datetime | None = None) -> bool:
+    if retry_after is None:
+        return True
+    now = now or datetime.now(timezone.utc)
+    if retry_after.tzinfo is None:
+        retry_after = retry_after.replace(tzinfo=timezone.utc)
+    return now >= retry_after
+
+
+def _claim_search_slot(db: Session, user_id: int, now: datetime | None = None) -> bool:
+    """Atomically claim a per-user lease so multiple worker instances do not overlap."""
+    now = now or datetime.now(timezone.utc)
+    result = db.query(AgentSettings).filter(
+        AgentSettings.user_id == user_id,
+        AgentSettings.background_search_enabled.is_(True),
+        or_(AgentSettings.search_lock_until.is_(None), AgentSettings.search_lock_until <= now),
+    ).update(
+        {AgentSettings.search_lock_until: now + timedelta(minutes=SEARCH_LOCK_MINUTES)},
+        synchronize_session=False,
+    )
+    db.commit()
+    return result == 1
+
+
+def _finish_search_attempt(db: Session, user_id: int, successful_profiles: int, now: datetime | None = None) -> None:
+    now = now or datetime.now(timezone.utc)
+    prefs = db.query(AgentSettings).filter_by(user_id=user_id).first()
+    if not prefs:
+        return
+    if successful_profiles:
+        prefs.search_failure_count = 0
+        prefs.search_retry_after = None
+    else:
+        prefs.search_failure_count = int(prefs.search_failure_count or 0) + 1
+        prefs.search_retry_after = now + retry_delay(prefs.search_failure_count)
+    prefs.last_search_at = now
+    prefs.search_lock_until = None
+    db.commit()
 
 
 def is_due(last_run: datetime | None, interval: timedelta) -> bool:
@@ -171,9 +224,15 @@ def run_agent_cycle():
         logger.info("Starting cloud agent cycle for %s configured users", len(rows))
         for prefs in rows:
             user_id = prefs.user_id
-            if prefs.background_search_enabled and is_due(
+            has_failures = int(prefs.search_failure_count or 0) > 0
+            regular_search_due = is_due(
                 prefs.last_search_at, timedelta(hours=prefs.search_interval_hours or 6)
-            ):
+            )
+            retry_search_due = has_failures and is_retry_due(prefs.search_retry_after)
+            search_due = prefs.background_search_enabled and (
+                retry_search_due or (not has_failures and regular_search_due)
+            )
+            if search_due and _claim_search_slot(db, user_id):
                 try:
                     profiles = db.query(CareerProfile).filter_by(user_id=user_id).all()
                     if not profiles:
@@ -189,18 +248,14 @@ def run_agent_cycle():
                         profiles = db.query(CareerProfile).filter_by(user_id=user_id).all()
 
                     successful, total_found = _run_profiles_independently(db, user_id, profiles)
-                    # Record the attempt even when every profile failed, preventing a
-                    # 15-minute retry storm. The next normal interval retries the user.
-                    prefs = db.query(AgentSettings).filter_by(user_id=user_id).first()
-                    if prefs:
-                        prefs.last_search_at = datetime.now(timezone.utc)
-                        db.commit()
+                    _finish_search_attempt(db, user_id, successful)
                     logger.info(
                         "Background searches finished for user_id=%s; profiles_succeeded=%s/%s jobs=%s",
                         user_id, successful, len(profiles), total_found,
                     )
                 except Exception:
                     db.rollback()
+                    _finish_search_attempt(db, user_id, 0)
                     logger.exception("Background search cycle failed for user_id=%s", user_id)
 
             if prefs.daily_digest_email_enabled and is_due(prefs.last_daily_digest_at, timedelta(hours=24)):
