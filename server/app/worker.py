@@ -1,4 +1,8 @@
 import asyncio
+import base64
+from email.mime.text import MIMEText
+
+import httpx
 import logging
 from datetime import datetime, timedelta, timezone
 
@@ -6,12 +10,14 @@ from apscheduler.schedulers.blocking import BlockingScheduler
 from sqlalchemy.orm import Session
 
 from app.db import SessionLocal
+from app.core.config import settings
 from app.models.agent_settings import AgentSettings
-from app.models.automation import GmailConnection
-from app.models.reporting import JobDiscoveryRun
+from app.models.automation import GmailConnection, JobApplication
+from app.models.reporting import FollowUpTask, HRMessage, JobDiscoveryRun
 from app.models.resume import ResumeDocument
 from app.models.career_profile import CareerProfile
 from app.models.user import CandidateProfile
+from app.models.saved_job import SavedJob
 from app.services.gmail_jobs import scan_gmail_hr_messages, scan_gmail_jobs
 from app.services.jobs import discover_jobs
 from app.services.job_persistence import persist_discovered_jobs
@@ -26,6 +32,76 @@ def is_due(last_run: datetime | None, interval: timedelta) -> bool:
     if last_run.tzinfo is None:
         last_run = last_run.replace(tzinfo=timezone.utc)
     return datetime.now(timezone.utc) - last_run >= interval
+
+
+async def send_daily_digest(db: Session, connection: GmailConnection, user_id: int):
+    if not settings.gmail_client_id or not settings.gmail_client_secret:
+        raise RuntimeError("Gmail OAuth client is not configured.")
+    from app.services.gmail_jobs import decrypt_refresh_token
+
+    async with httpx.AsyncClient(timeout=25) as client:
+        token_response = await client.post("https://oauth2.googleapis.com/token", data={
+            "client_id": settings.gmail_client_id,
+            "client_secret": settings.gmail_client_secret,
+            "refresh_token": decrypt_refresh_token(connection.refresh_token_encrypted),
+            "grant_type": "refresh_token",
+        })
+        if token_response.is_error:
+            raise RuntimeError("Gmail token refresh failed; reconnect Gmail.")
+        access_token = token_response.json().get("access_token")
+        if not access_token:
+            raise RuntimeError("Google did not return an access token.")
+
+        day_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        jobs_found = db.query(JobDiscoveryRun).filter(
+            JobDiscoveryRun.user_id == user_id,
+            JobDiscoveryRun.created_at >= day_start,
+        ).with_entities(JobDiscoveryRun.jobs_found).all()
+        submitted = db.query(JobApplication).filter(
+            JobApplication.user_id == user_id,
+            JobApplication.status.in_(["submitted", "applied"]),
+        ).count()
+        pending = db.query(JobApplication).filter(
+            JobApplication.user_id == user_id,
+            JobApplication.status.in_(["needs_review", "pending_review", "approved_to_apply"]),
+        ).count()
+        saved = db.query(SavedJob).filter_by(user_id=user_id).count()
+        due = db.query(FollowUpTask).filter(
+            FollowUpTask.user_id == user_id,
+            FollowUpTask.status == "pending",
+            FollowUpTask.due_at <= datetime.now(timezone.utc),
+        ).count()
+        hr_replies = db.query(HRMessage).filter(
+            HRMessage.user_id == user_id,
+            HRMessage.received_at >= day_start,
+            HRMessage.category.in_(["hr_reply", "interview"]),
+        ).count()
+
+        body = (
+            "Your SR JobPilot daily career digest\n\n"
+            f"Jobs discovered today: {sum(int(row[0] or 0) for row in jobs_found)}\n"
+            f"Applications recorded as submitted: {submitted}\n"
+            f"Applications awaiting your action: {pending}\n"
+            f"Saved jobs: {saved}\n"
+            f"Follow-ups overdue: {due}\n"
+            f"HR/interview messages detected today: {hr_replies}\n\n"
+            "This is a summary only. SR JobPilot does not submit applications or send recruiter replies automatically."
+        )
+        message = MIMEText(body, "plain", "utf-8")
+        message["To"] = connection.gmail_email
+        message["From"] = connection.gmail_email
+        message["Subject"] = "Your SR JobPilot daily career digest"
+        raw = base64.urlsafe_b64encode(message.as_bytes()).decode("ascii").rstrip("=")
+        sent = await client.post(
+            "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+            headers={"Authorization": f"Bearer {access_token}"},
+            json={"raw": raw},
+        )
+        if sent.status_code == 403:
+            raise RuntimeError("Gmail send permission missing; disconnect and reconnect Gmail to approve gmail.send.")
+        if sent.is_error:
+            raise RuntimeError("Gmail daily digest could not be sent.")
+        return sent.json()
 
 
 def run_agent_cycle():
@@ -73,6 +149,18 @@ def run_agent_cycle():
                 except Exception:
                     db.rollback()
                     logger.exception("Background search failed for user_id=%s", user_id)
+
+            if prefs.daily_digest_email_enabled and is_due(prefs.last_daily_digest_at, timedelta(hours=24)):
+                connection = db.query(GmailConnection).filter_by(user_id=user_id).first()
+                if connection:
+                    try:
+                        result = asyncio.run(send_daily_digest(db, connection, user_id))
+                        prefs.last_daily_digest_at = datetime.now(timezone.utc)
+                        db.commit()
+                        logger.info("Daily digest sent for user_id=%s message_id=%s", user_id, result.get("id"))
+                    except Exception:
+                        db.rollback()
+                        logger.exception("Daily digest failed for user_id=%s", user_id)
 
             if prefs.gmail_monitor_enabled and is_due(prefs.last_gmail_scan_at, timedelta(hours=1)):
                 connection = db.query(GmailConnection).filter_by(user_id=user_id).first()
