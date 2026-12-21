@@ -22,7 +22,10 @@ jobs:
         working-directory: server
         env:
           JWT_SECRET: ci-only-secret-change-me
-        run: python -m compileall -q app
+        run: |
+          python -m compileall -q app
+          python -c "from app.main import app; print(app.title)"
+          python -c "from app.worker import run_agent_cycle; print('cloud worker import OK')"
 
   frontend:
     runs-on: ubuntu-latest
