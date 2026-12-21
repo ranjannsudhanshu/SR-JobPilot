@@ -80,9 +80,11 @@ def ats_check(payload: dict = Body(...), current_user: User = Depends(get_curren
 @router.post("/skill-gap")
 def skill_gap(payload: dict = Body(...), current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     profile = get_profile(db, current_user.id, payload.get("profile_id"))
+    resume = get_resume(db, current_user.id, profile, payload.get("resume_id"))
     target_text = str(payload.get("job_description") or " ".join(payload.get("required_skills") or []))
     required = sorted(set(normalized_skills(target_text)))
-    current = sorted(set(normalized_skills(profile.skills or "")))
+    candidate_text = " ".join([profile.skills or "", profile.experience or "", profile.projects or "", resume.extracted_text if resume else ""])
+    current = sorted(set(normalized_skills(candidate_text)))
     matched = sorted(set(required) & set(current))
     missing = sorted(set(required) - set(current))
     roadmap = {
@@ -218,4 +220,44 @@ def evaluate_interview_answer(payload: dict = Body(...), current_user: User = De
         ] if ok],
         "improvements": improvements,
         "method": "Transparent rule-based practice rubric, not an AI hiring assessment. Review feedback and keep all examples truthful."
+    }
+
+
+
+@router.post("/resume-tailor")
+def resume_tailor(payload: dict = Body(...), current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    profile = get_profile(db, current_user.id, payload.get("profile_id"))
+    resume = get_resume(db, current_user.id, profile, payload.get("resume_id"))
+    if not resume:
+        raise HTTPException(400, "Upload and link a resume to this career profile first.")
+    description = str(payload.get("job_description") or "").strip()
+    if len(description) < 80:
+        raise HTTPException(422, "Paste the full job description (at least 80 characters).")
+    source_text = " ".join([profile.skills or "", profile.experience or "", profile.projects or "", resume.extracted_text or ""])
+    required = sorted(set(normalized_skills(description)))
+    existing = sorted(set(normalized_skills(source_text)))
+    matched = sorted(set(required) & set(existing))
+    missing = sorted(set(required) - set(existing))
+    sections = []
+    if profile.summary or profile.headline:
+        sections.append({"section": "Professional summary", "action": "Rewrite the opening two lines to foreground the target role and only the verified strengths below.", "evidence": (profile.summary or profile.headline)[:500]})
+    if matched:
+        sections.append({"section": "Skills", "action": "Move these already evidenced skills closer to the top of the resume and use the exact wording from the job description where accurate.", "evidence": matched})
+    if profile.projects:
+        sections.append({"section": "Projects", "action": "Prioritize the most relevant existing project and add your actual contribution, tools, and measurable outcome.", "evidence": profile.projects[:700]})
+    if profile.experience:
+        sections.append({"section": "Experience", "action": "Reorder existing experience bullets by relevance; quantify outcomes only where you have real measurements.", "evidence": profile.experience[:700]})
+    if missing:
+        sections.append({"section": "Skill gaps", "action": "Do not add these as skills unless you can demonstrate them. Consider a project or learning plan first.", "evidence": missing})
+    return {
+        "success": True,
+        "profile_id": profile.id,
+        "resume_id": resume.id,
+        "resume_filename": resume.original_filename,
+        "targeted_role": str(payload.get("role") or profile.preferred_roles or profile.headline or "Target role"),
+        "matched_skills": matched,
+        "missing_skills": missing,
+        "tailoring_sections": sections,
+        "truthfulness_guardrail": "Suggestions use only the saved profile and resume text. No experience, credentials, metrics or skills have been invented.",
+        "method": "Evidence-based tailoring checklist. It does not overwrite your uploaded resume."
     }
