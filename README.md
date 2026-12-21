@@ -18,7 +18,7 @@ SR JobPilot is an AI-assisted job discovery and application workspace built with
 1. Create a Google Cloud project and configure the OAuth consent screen.
 2. Create an OAuth 2.0 Client ID with application type **Web application**.
 3. Add this authorized redirect URI:
-   `http://127.0.0.1:8000/api/automation/gmail/callback`
+   `http://127.0.0.1:8001/api/automation/gmail/callback`
 4. Copy `server/.env.example` to `server/.env` and fill in `GMAIL_CLIENT_ID` and `GMAIL_CLIENT_SECRET`.
 5. Generate an encryption key:
    ```powershell
@@ -58,10 +58,10 @@ py -3 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 Copy-Item .env.example .env
-uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8001
 ```
 
-Open http://127.0.0.1:8000/docs.
+Open http://127.0.0.1:8001/docs.
 
 ### Frontend
 
