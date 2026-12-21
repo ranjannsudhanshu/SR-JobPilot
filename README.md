@@ -134,3 +134,8 @@ AI_REQUEST_TIMEOUT_SECONDS=35
 ```
 
 Never put the provider key in the React/Vite environment or commit it. The endpoint is disabled with a clear setup message when no key is configured. Compatible providers must expose the `/chat/completions` API shape.
+
+
+## Application approval gate
+
+The approval endpoint now enforces the complete server-side readiness preflight. An application cannot enter `approved_to_apply` unless its owner has a valid HTTPS application URL, a linked profile with required contact/education/skills fields, and an available resume linked to that profile. Approval is audited in the application notes. This is permission for the user to continue manually on the employer's website; it does not fill or submit external forms. CAPTCHA, OTP, eligibility declarations and final submission remain under the user's direct control.

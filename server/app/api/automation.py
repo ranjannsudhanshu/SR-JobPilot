@@ -434,19 +434,20 @@ def approve_application(application_id: int, current_user: User = Depends(get_cu
     application = db.query(JobApplication).filter_by(id=application_id, user_id=current_user.id).first()
     if not application:
         raise HTTPException(404, "Application not found.")
-    if not application.application_url:
-        raise HTTPException(400, "No application URL was found. Add a verified application URL before approval.")
-    if not application.career_profile_id or not application.resume_document_id:
-        raise HTTPException(400, "Select a career profile and its matching resume before approving this application.")
-    selected_resume = db.query(ResumeDocument).filter_by(id=application.resume_document_id, user_id=current_user.id, career_profile_id=application.career_profile_id).first()
-    if not selected_resume:
-        raise HTTPException(400, "The linked resume is unavailable or no longer belongs to this profile. Update the application first.")
-    if application.status == "submitted":
-        raise HTTPException(409, "This application is already marked as submitted.")
+    if application.status not in {"planning", "needs_review"}:
+        raise HTTPException(409, "Only applications in Planning or Needs Review can enter the approval step.")
+    # Enforce the same full preflight on the server; the UI cannot bypass this gate.
+    preflight = application_readiness(application_id, current_user, db)
+    if not preflight["ready_for_review"]:
+        missing = ", ".join(preflight["required_items"])
+        raise HTTPException(409, "Application is not ready for approval. Complete these required items first: " + missing)
     application.status = "approved_to_apply"
-    application.updated_at = datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc)
+    audit = f"Application approved by user for manual external submission on {now.isoformat()}. Readiness score: {preflight['readiness_score']}%."
+    application.notes = ((application.notes or "") + "\\n" + audit).strip()[-5000:]
+    application.updated_at = now
     db.commit()
-    return {"success": True, "status": application.status, "message": "Approved for the next application step. This endpoint does not submit an external application."}
+    return {"success": True, "status": application.status, "readiness_score": preflight["readiness_score"], "message": "Application passed the readiness gate and was approved for your manual review on the employer site. SR JobPilot did not submit it."}
 
 
 @router.post("/applications/{application_id}/confirm-submission")
