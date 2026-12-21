@@ -1,0 +1,88 @@
+import { useEffect, useState } from "react";
+import { useAuth } from "./AuthGate";
+import { Sparkles, Clipboard, ShieldAlert, Target, FileCheck2, MessageCircle, BookOpen } from "lucide-react";
+
+const API = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8001";
+type Props = { mode: "interview" | "career" };
+type Profile = { id: number; profile_name: string };
+type Resume = { id: number; filename: string; career_profile_id: number | null };
+
+export default function CareerTools({ mode }: Props) {
+  const { token } = useAuth();
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [resumes, setResumes] = useState<Resume[]>([]);
+  const [profileId, setProfileId] = useState<number | "">("");
+  const [resumeId, setResumeId] = useState<number | "">("");
+  const [role, setRole] = useState("");
+  const [company, setCompany] = useState("");
+  const [description, setDescription] = useState("");
+  const [senderEmail, setSenderEmail] = useState("");
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState("");
+  const [result, setResult] = useState<any>(null);
+  const [error, setError] = useState("");
+  const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
+
+  useEffect(() => {
+    Promise.all([
+      fetch(API + "/api/career-profiles/", { headers: { Authorization: "Bearer " + token } }).then(r => r.json()),
+      fetch(API + "/api/resume/list", { headers: { Authorization: "Bearer " + token } }).then(r => r.json())
+    ]).then(([p, r]) => {
+      const ps: Profile[] = p.profiles || []; const rs: Resume[] = r.resumes || [];
+      setProfiles(ps); setResumes(rs);
+      const active = ps[0]; if (active) setProfileId(active.id);
+      const resume = rs.find(x => x.career_profile_id === active?.id); if (resume) setResumeId(resume.id);
+    }).catch(() => setError("Could not load your profiles and resumes."));
+  }, [token]);
+
+  async function run(tool: string) {
+    setBusy(tool); setError(""); setResult(null);
+    try {
+      const payload: any = { profile_id: profileId, resume_id: resumeId, role, company, job_description: description, sender_email: senderEmail, url };
+      const response = await fetch(API + "/api/career-tools/" + tool, { method: "POST", headers, body: JSON.stringify(payload) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "The career tool could not complete this request.");
+      setResult({ ...data, tool });
+    } catch (err) { setError(err instanceof Error ? err.message : "Tool failed."); }
+    finally { setBusy(""); }
+  }
+
+  const panel: React.CSSProperties = { background: "#111526", border: "1px solid #ffffff20", borderRadius: 15, padding: 18, color: "#edf0ff", display: "grid", gap: 12 };
+  const field: React.CSSProperties = { width: "100%", boxSizing: "border-box", background: "#0c1020", color: "white", border: "1px solid #343b58", borderRadius: 8, padding: 10 };
+  const button: React.CSSProperties = { background: "#7558db", color: "white", border: 0, borderRadius: 8, padding: "10px 13px", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 7 };
+  function label(text: string, value: string, set: (v: string) => void, placeholder: string, multiline = false) {
+    return <label style={{ display: "grid", gap: 6, fontSize: 11, color: "#c3c9dc" }}>{text}{multiline ? <textarea rows={5} value={value} onChange={e => set(e.target.value)} placeholder={placeholder} style={{ ...field, resize: "vertical" }} /> : <input value={value} onChange={e => set(e.target.value)} placeholder={placeholder} style={field} />}</label>;
+  }
+  const isInterview = mode === "interview";
+  return <div style={{ display: "grid", gap: 15 }}>
+    <section style={panel}>
+      <div style={{ color: "#b6a4ff", fontSize: 10, fontWeight: 800, letterSpacing: 1.2 }}>{isInterview ? "INTERVIEW PREPARATION" : "CAREER INTELLIGENCE WORKSPACE"}</div>
+      <h2 style={{ margin: 0 }}>{isInterview ? "Interview Coach" : "Career Insights & Resume Tools"}</h2>
+      <p style={{ color: "#9da7c1", fontSize: 12, margin: 0 }}>{isInterview ? "Generate role-specific technical and behavioral practice questions from your selected career profile." : "Run an ATS-style keyword check, build a skill-gap roadmap, draft a cover letter and screen suspicious job messages."}</p>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(210px,1fr))", gap: 10 }}>
+        <label style={{ display: "grid", gap: 6, fontSize: 11 }}>Career profile<select value={profileId} onChange={e => { const id = Number(e.target.value); setProfileId(id); setResumeId(resumes.find(r => r.career_profile_id === id)?.id || ""); }} style={field}>{profiles.map(p => <option key={p.id} value={p.id}>{p.profile_name}</option>)}</select></label>
+        <label style={{ display: "grid", gap: 6, fontSize: 11 }}>Linked resume<select value={resumeId} onChange={e => setResumeId(e.target.value ? Number(e.target.value) : "")} style={field}><option value="">No resume selected</option>{resumes.filter(r => r.career_profile_id === profileId).map(r => <option key={r.id} value={r.id}>{r.filename}</option>)}</select></label>
+      </div>
+      {label("Target role", role, setRole, "SOC Analyst Intern / Python Developer")}
+      {!isInterview && label("Company (for cover letter / scam check)", company, setCompany, "Company name")}
+      {label("Job description or message text", description, setDescription, "Paste the job description, required skills or recruiter message…", true)}
+      {!isInterview && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(210px,1fr))", gap: 10 }}>{label("Recruiter email", senderEmail, setSenderEmail, "hr@company.com")}{label("Job / application URL", url, setUrl, "https://company.com/careers")}</div>}
+      {isInterview ? <button disabled={!!busy || !profileId} onClick={() => void run("interview")} style={button}><MessageCircle size={16} /> {busy ? "Preparing…" : "Generate interview questions"}</button> :
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button disabled={!!busy || !profileId} onClick={() => void run("ats")} style={button}><FileCheck2 size={15} /> ATS check</button>
+          <button disabled={!!busy || !profileId} onClick={() => void run("skill-gap")} style={button}><Target size={15} /> Skill gap</button>
+          <button disabled={!!busy || !profileId} onClick={() => void run("cover-letter")} style={button}><BookOpen size={15} /> Cover letter</button>
+          <button disabled={!!busy} onClick={() => void run("scam-check")} style={{ ...button, background: "#9a6332" }}><ShieldAlert size={15} /> Scam check</button>
+        </div>}
+      {error && <p style={{ color: "#ffaaaa", margin: 0 }}>{error}</p>}
+    </section>
+    {result && <section style={panel}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}><h3 style={{ margin: 0 }}>Result</h3><span style={{ color: "#9da7c1", fontSize: 10 }}>Rule-based assistance · verify before use</span></div>
+      {result.tool === "ats" && <><div style={{ fontSize: 42, fontWeight: 800, color: "#b6a4ff" }}>{result.ats_score}/100</div><p style={{ color: "#9da7c1", fontSize: 11 }}>Heuristic ATS-style score for {result.resume_filename}</p><strong>Matched skills</strong><p>{(result.matched_skills || []).join(", ") || "No detected matches"}</p><strong>Missing skills</strong><p>{(result.missing_skills || []).join(", ") || "No missing skills detected"}</p><ul>{(result.suggestions || []).map((x: string) => <li key={x}>{x}</li>)}</ul></>}
+      {result.tool === "skill-gap" && <><strong>Skill coverage: {result.coverage_percent}%</strong><p>Matched: {(result.matched_skills || []).join(", ") || "None"}</p><p>Missing: {(result.missing_skills || []).join(", ") || "None"}</p>{Object.entries(result.roadmap || {}).map(([period, tasks]: any) => <div key={period}><strong>{period.replace("_", " ").toUpperCase()}</strong><ul>{tasks.map((task: string) => <li key={task}>{task}</li>)}</ul></div>)}</>}
+      {result.tool === "cover-letter" && <><textarea readOnly rows={16} value={result.cover_letter} style={{ ...field, whiteSpace: "pre-wrap" }} /><button style={button} onClick={() => void navigator.clipboard.writeText(result.cover_letter)}><Clipboard size={15} /> Copy cover letter</button><p style={{ color: "#9da7c1", fontSize: 10 }}>{result.method}</p></>}
+      {result.tool === "interview" && <><p>Practice for: <strong>{result.role}</strong></p>{result.questions.map((q: any, i: number) => <div key={i} style={{ borderTop: "1px solid #ffffff18", padding: "10px 0" }}><span style={{ color: "#b6a4ff", fontSize: 10 }}>{q.category}</span><div>{i + 1}. {q.question}</div></div>)}</>}
+      {result.tool === "scam-check" && <><div style={{ fontSize: 28, fontWeight: 800, color: result.risk_level === "high" ? "#ff8585" : result.risk_level === "medium" ? "#f4be70" : "#7edbb0" }}>{result.risk_level.toUpperCase()} RISK · {result.risk_score}/100</div><ul>{result.warning_signs.map((x: string) => <li key={x}>{x}</li>)}</ul><ul>{result.checks.map((x: string) => <li key={x}>{x}</li>)}</ul><p style={{ color: "#9da7c1", fontSize: 10 }}>{result.disclaimer}</p></>}
+    </section>}
+  </div>;
+}
