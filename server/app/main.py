@@ -10,6 +10,7 @@ from app.api.auth import router as auth_router
 from app.api.profile import router as profile_router
 from app.api.resume import router as resume_router
 from app.api.automation import router as automation_router
+from app.api.account import router as account_router
 
 
 Base.metadata.create_all(bind=engine)
@@ -34,6 +35,7 @@ app.include_router(auth_router)
 app.include_router(profile_router)
 app.include_router(resume_router)
 app.include_router(automation_router)
+app.include_router(account_router)
 
 
 @app.get("/")
