@@ -226,6 +226,19 @@ async def _fetch_provider(client: httpx.AsyncClient, source: str, page: int) -> 
     return [job for item in items if isinstance(item, dict) if (job := _normalize(item, source))]
 
 
+def _provider_error_code(error: Exception) -> str:
+    """Return a safe diagnostic code without exposing provider response bodies or URLs."""
+    if isinstance(error, httpx.TimeoutException):
+        return "timeout"
+    if isinstance(error, httpx.HTTPStatusError):
+        return f"http_{error.response.status_code}"
+    if isinstance(error, (ValueError, TypeError)):
+        return "invalid_response"
+    if isinstance(error, httpx.HTTPError):
+        return "network_error"
+    return "provider_error"
+
+
 async def discover_jobs(
     search: str = "",
     category: str = "all",
@@ -256,16 +269,24 @@ async def discover_jobs(
         )
 
     jobs: list[dict] = []
-    provider_status = {}
+    provider_status: dict[str, str] = {}
+    provider_errors: dict[str, str] = {}
     for source, result in zip(provider_urls, results):
         if isinstance(result, Exception):
             provider_status[source] = "temporarily_unavailable"
+            provider_errors[source] = _provider_error_code(result)
             continue
         provider_status[source] = "available"
         jobs.extend(result)
 
     if not jobs:
         raise HTTPException(502, "All job providers are temporarily unavailable. Please try again later.")
+
+    provider_summary = {
+        "attempted": len(provider_status),
+        "available": sum(status == "available" for status in provider_status.values()),
+        "unavailable": len(provider_errors),
+    }
 
     unique: dict[str, dict] = {}
     for job in jobs:
@@ -310,6 +331,8 @@ async def discover_jobs(
         "page": page,
         "source": "Multi-source",
         "providers": provider_status,
+        "provider_errors": provider_errors,
+        "provider_summary": provider_summary,
         "coverage_note": "Jobs are aggregated from public provider feeds. Availability and geographic coverage vary by provider; always verify the employer's original listing.",
         "jobs": filtered,
     }

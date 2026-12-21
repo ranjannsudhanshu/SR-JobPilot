@@ -139,3 +139,15 @@ def test_match_scoring_uses_whole_skill_terms_not_substrings():
 def test_match_scoring_supports_punctuation_heavy_skill_terms():
     job = {"title": "Security Engineer", "description": "Used C++ and TCP/IP in network projects.", "tags": [], "job_types": []}
     assert calculate_match(job, ["c++", "tcp/ip"]) == 60
+
+
+def test_provider_failure_classification_is_safe_and_actionable():
+    import httpx
+    from app.services.jobs import _provider_error_code
+
+    request = httpx.Request("GET", "https://jobs.example.com")
+    response = httpx.Response(429, request=request)
+    assert _provider_error_code(httpx.TimeoutException("private timeout detail")) == "timeout"
+    assert _provider_error_code(httpx.HTTPStatusError("private body", request=request, response=response)) == "http_429"
+    assert _provider_error_code(httpx.ConnectError("private host detail")) == "network_error"
+    assert _provider_error_code(ValueError("private response body")) == "invalid_response"
