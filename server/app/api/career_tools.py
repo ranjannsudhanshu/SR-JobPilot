@@ -1,0 +1,164 @@
+import re
+from urllib.parse import urlparse
+
+from fastapi import APIRouter, Body, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+from app.api.auth import get_current_user
+from app.db import get_db
+from app.models.career_profile import CareerProfile
+from app.models.resume import ResumeDocument
+from app.models.user import User
+
+router = APIRouter(prefix="/api/career-tools", tags=["Career Intelligence"])
+
+SKILL_TERMS = [
+    "python", "java", "javascript", "typescript", "react", "node.js", "sql", "postgresql",
+    "mongodb", "fastapi", "django", "flask", "rest api", "git", "docker", "aws", "azure",
+    "linux", "windows", "networking", "tcp/ip", "dns", "firewall", "siem", "splunk",
+    "wireshark", "penetration testing", "vulnerability assessment", "incident response",
+    "soc", "cybersecurity", "network security", "owasp", "burp suite", "nmap",
+    "machine learning", "deep learning", "pandas", "numpy", "scikit-learn", "tensorflow",
+    "pytorch", "data analysis", "power bi", "excel", "communication", "problem solving",
+]
+
+
+def get_profile(db: Session, user_id: int, profile_id):
+    if not profile_id:
+        profile = db.query(CareerProfile).filter_by(user_id=user_id).order_by(CareerProfile.is_default.desc(), CareerProfile.id.asc()).first()
+    else:
+        profile = db.query(CareerProfile).filter_by(user_id=user_id, id=profile_id).first()
+    if not profile:
+        raise HTTPException(404, "Career profile not found. Create a profile first.")
+    return profile
+
+
+def get_resume(db: Session, user_id: int, profile: CareerProfile, resume_id=None):
+    query = db.query(ResumeDocument).filter_by(user_id=user_id, career_profile_id=profile.id)
+    resume = query.filter_by(id=resume_id).first() if resume_id else query.order_by(ResumeDocument.uploaded_at.desc()).first()
+    if resume_id and not resume:
+        raise HTTPException(404, "Selected resume is not linked to this career profile.")
+    return resume
+
+
+def normalized_skills(text: str):
+    source = (text or "").lower()
+    return [skill for skill in SKILL_TERMS if skill in source]
+
+
+@router.post("/ats")
+def ats_check(payload: dict = Body(...), current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    profile = get_profile(db, current_user.id, payload.get("profile_id"))
+    resume = get_resume(db, current_user.id, profile, payload.get("resume_id"))
+    if not resume:
+        raise HTTPException(400, "Upload and link a resume to this profile first.")
+    description = str(payload.get("job_description") or "")
+    if len(description.strip()) < 80:
+        raise HTTPException(422, "Paste the complete job description (at least 80 characters).")
+    resume_text = resume.extracted_text or ""
+    required = normalized_skills(description)
+    candidate = normalized_skills((profile.skills or "") + " " + resume_text)
+    matched = sorted(set(required) & set(candidate))
+    missing = sorted(set(required) - set(candidate))
+    keyword_score = round((len(matched) / max(1, len(set(required)))) * 75) if required else 35
+    headings = ["education", "experience", "skills", "projects"]
+    heading_score = min(15, sum(1 for h in headings if re.search(r"\\b" + h + r"\\b", resume_text, re.I)) * 4)
+    contact_score = 10 if re.search(r"[\\w.+-]+@[\\w.-]+\\.[A-Za-z]{2,}", resume_text) else 0
+    score = min(100, keyword_score + heading_score + contact_score)
+    suggestions = []
+    if missing:
+        suggestions.append("Add truthful evidence for relevant missing skills where you actually have them: " + ", ".join(missing[:12]))
+    if not re.search(r"[\\w.+-]+@[\\w.-]+\\.[A-Za-z]{2,}", resume_text):
+        suggestions.append("Add a professional email address to the resume.")
+    if len(resume_text) < 700:
+        suggestions.append("Resume text looks short; add measurable project and experience details if relevant.")
+    if not headings:
+        suggestions.append("Use clear section headings such as Skills, Projects, Education and Experience.")
+    return {"success": True, "profile_id": profile.id, "profile_name": profile.profile_name, "resume_id": resume.id, "resume_filename": resume.original_filename, "ats_score": score, "matched_skills": matched, "missing_skills": missing, "suggestions": suggestions, "method": "Heuristic keyword and structure check; not a guarantee of an employer ATS result."}
+
+
+@router.post("/skill-gap")
+def skill_gap(payload: dict = Body(...), current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    profile = get_profile(db, current_user.id, payload.get("profile_id"))
+    target_text = str(payload.get("job_description") or " ".join(payload.get("required_skills") or []))
+    required = sorted(set(normalized_skills(target_text)))
+    current = sorted(set(normalized_skills(profile.skills or "")))
+    matched = sorted(set(required) & set(current))
+    missing = sorted(set(required) - set(current))
+    roadmap = {
+        "30_days": [f"Learn fundamentals and terminology for {x}." for x in missing[:3]],
+        "60_days": [f"Complete a guided lab or practical exercise using {x}." for x in missing[3:6]],
+        "90_days": [f"Build a portfolio project demonstrating {x} and document the result." for x in missing[6:9]],
+    }
+    return {"success": True, "profile_id": profile.id, "profile_name": profile.profile_name, "matched_skills": matched, "missing_skills": missing, "coverage_percent": round(len(matched) / max(1, len(required)) * 100) if required else 0, "roadmap": roadmap, "method": "Keyword-based gap estimate. Add your real skills to the profile and verify each recommendation."}
+
+
+@router.post("/cover-letter")
+def cover_letter(payload: dict = Body(...), current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    profile = get_profile(db, current_user.id, payload.get("profile_id"))
+    resume = get_resume(db, current_user.id, profile, payload.get("resume_id"))
+    role = str(payload.get("role") or "the advertised position").strip()
+    company = str(payload.get("company") or "your organization").strip()
+    description = str(payload.get("job_description") or "").strip()
+    skills = ", ".join(normalized_skills((profile.skills or "") + " " + (resume.extracted_text if resume else ""))[:6]) or "my technical and problem-solving skills"
+    projects = (profile.projects or "").strip()
+    experience = (profile.experience or "").strip()
+    letter = f"""Dear Hiring Team,
+
+I am writing to express my interest in the {role} opportunity at {company}. {profile.summary or profile.headline or 'I am an enthusiastic candidate looking to contribute and grow in a practical team environment.'}
+
+My background includes {skills}. {('My relevant project experience includes: ' + projects[:700]) if projects else ''} {('I have also developed practical experience through: ' + experience[:500]) if experience else ''}
+
+I would welcome the opportunity to discuss how my skills and learning mindset align with your team's requirements. Thank you for your time and consideration.
+
+Sincerely,
+{profile.contact_name or current_user.full_name}
+{profile.contact_email or current_user.email}
+{profile.contact_phone or ''}
+"""
+    return {"success": True, "profile_id": profile.id, "resume_id": resume.id if resume else None, "cover_letter": letter.strip(), "method": "Editable template generated from your saved profile; review and personalize before sending."}
+
+
+@router.post("/interview")
+def interview_questions(payload: dict = Body(...), current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    profile = get_profile(db, current_user.id, payload.get("profile_id"))
+    role = str(payload.get("role") or profile.preferred_roles or profile.headline or "your target role").strip()
+    context = (profile.skills or "") + " " + str(payload.get("job_description") or "")
+    skills = normalized_skills(context)
+    technical = [f"Explain {skill} and describe a practical situation where you used it." for skill in skills[:8]]
+    questions = [
+        {"category": "Introduction", "question": "Walk me through your background and the projects most relevant to this role."},
+        {"category": "Motivation", "question": f"Why are you interested in the {role} role, and what do you know about this team?"},
+        {"category": "Projects", "question": "Describe one project, your individual contribution, the challenge and the measurable outcome."},
+        {"category": "Problem solving", "question": "Tell me about a technical problem you struggled with and how you diagnosed it."},
+        {"category": "Behavioral", "question": "Describe a time you received feedback and how you applied it."},
+    ] + [{"category": "Technical", "question": q} for q in technical]
+    return {"success": True, "profile_id": profile.id, "role": role, "questions": questions, "method": "Role and profile-based question prompts. Use them for practice; this is not a scored AI interview."}
+
+
+@router.post("/scam-check")
+def scam_check(payload: dict = Body(...), current_user: User = Depends(get_current_user)):
+    text = " ".join(str(payload.get(k) or "") for k in ("company", "job_title", "description", "sender_email", "url")).lower()
+    reasons = []
+    score = 0
+    if re.search(r"registration fee|training fee|security deposit|pay to apply|processing fee|refundable fee", text):
+        score += 45; reasons.append("The message appears to request money or a fee from the applicant.")
+    if re.search(r"guaranteed job|100% selection|no interview required|instant offer", text):
+        score += 25; reasons.append("It promises guaranteed selection or an unusually easy offer.")
+    email = str(payload.get("sender_email") or "").lower()
+    if email and not any(domain in email for domain in (".gov", ".edu")) and re.search(r"@(gmail|yahoo|outlook|hotmail)\\.", email):
+        score += 15; reasons.append("The sender uses a generic mailbox rather than a verifiable company domain.")
+    url = str(payload.get("url") or "")
+    if url:
+        host = (urlparse(url).hostname or "").lower()
+        if any(short in host for short in ("bit.ly", "tinyurl.com", "t.co", "rb.gy")):
+            score += 20; reasons.append("The application link is shortened and hides its destination.")
+        if host and not host.endswith((".com", ".in", ".org", ".net", ".edu", ".gov")):
+            score += 10; reasons.append("The link domain needs independent verification.")
+    if re.search(r"whatsapp only|telegram only|dm on whatsapp|contact on telegram", text):
+        score += 15; reasons.append("The recruiter asks to move the process to an informal messaging channel.")
+    score = min(100, score)
+    level = "high" if score >= 60 else "medium" if score >= 30 else "low"
+    if not reasons:
+        reasons.append("No common high-risk wording was detected. This does not prove the employer or vacancy is legitimate.")
+    return {"success": True, "risk_score": score, "risk_level": level, "warning_signs": reasons, "checks": ["Verify the vacancy on the employer's official careers page.", "Never pay an employer or recruiter to apply or receive an offer.", "Check the sender's domain and independently contact the company if unsure."], "disclaimer": "Heuristic screening only; it cannot confirm that a job or recruiter is genuine."}
