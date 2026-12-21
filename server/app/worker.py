@@ -14,6 +14,7 @@ from app.models.career_profile import CareerProfile
 from app.models.user import CandidateProfile
 from app.services.gmail_jobs import scan_gmail_hr_messages, scan_gmail_jobs
 from app.services.jobs import discover_jobs
+from app.services.job_persistence import persist_discovered_jobs
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("sr-jobpilot-worker")
@@ -62,9 +63,10 @@ def run_agent_cycle():
                             skills=skills[:40],
                         ))
                         found = result.get("total", len(result.get("jobs", [])))
+                        persisted = persist_discovered_jobs(db, user_id, profile.id, result.get("jobs", []))
                         total_found += found
                         db.add(JobDiscoveryRun(user_id=user_id, source=f"cloud_profile_{profile.id}", jobs_found=found))
-                        logger.info("Background search completed for user_id=%s profile_id=%s; jobs=%s", user_id, profile.id, found)
+                        logger.info("Background search completed for user_id=%s profile_id=%s; jobs=%s stored=%s", user_id, profile.id, found, persisted)
                     prefs.last_search_at = datetime.now(timezone.utc)
                     db.commit()
                     logger.info("Background searches completed for user_id=%s; profiles=%s jobs=%s", user_id, len(profiles), total_found)
