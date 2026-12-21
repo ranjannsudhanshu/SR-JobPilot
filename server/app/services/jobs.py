@@ -139,6 +139,16 @@ def _normalize(item: dict, source: str) -> dict | None:
         remote = "remote" in location.lower()
         posted = _timestamp(item.get("updated_at"))
         external_id, types = str(item.get("id") or url), []
+    elif source.startswith("Ashby:"):
+        title = item.get("title")
+        company = item.get("companyName") or source.split(":", 1)[1]
+        url = item.get("jobUrl") or item.get("applyUrl")
+        location = item.get("location") or "Not specified"
+        description = item.get("descriptionPlain") or item.get("descriptionHtml") or item.get("description") or ""
+        tags = [str(item.get(k)) for k in ("department", "team") if item.get(k)]
+        remote = bool(item.get("isRemote")) or "remote" in str(location).lower()
+        posted = _timestamp(item.get("publishedAt"))
+        external_id, types = str(item.get("id") or url), [str(item.get("employmentType"))] if item.get("employmentType") else []
     elif source.startswith("Lever:"):
         categories = item.get("categories") or {}
         title, company = item.get("text"), item.get("company") or source.split(":", 1)[1]
@@ -182,6 +192,9 @@ async def _fetch_provider(client: httpx.AsyncClient, source: str, page: int) -> 
     elif source.startswith("Lever:"):
         site = source.split(":", 1)[1]
         url, params = f"https://api.lever.co/v0/postings/{site}", {"mode": "json"}
+    elif source.startswith("Ashby:"):
+        board = source.split(":", 1)[1]
+        url, params = f"https://api.ashbyhq.com/posting-api/job-board/{board}", None
     else:
         url = PROVIDERS[source]
         params = {"page": page} if source == "Arbeitnow" else ({"limit": 100} if source == "Remotive" else None)
@@ -197,6 +210,8 @@ async def _fetch_provider(client: httpx.AsyncClient, source: str, page: int) -> 
         items = payload.get("jobs", [])
     elif source.startswith("Lever:"):
         items = payload if isinstance(payload, list) else []
+    elif source.startswith("Ashby:"):
+        items = payload.get("jobs", []) if isinstance(payload, dict) else []
     else:
         items = payload[1:] if isinstance(payload, list) else []
     return [job for item in items if isinstance(item, dict) if (job := _normalize(item, source))]
@@ -220,6 +235,10 @@ async def discover_jobs(
         slug = site.strip()
         if re.fullmatch(r"[A-Za-z0-9_-]{2,80}", slug):
             provider_urls[f"Lever:{slug}"] = f"https://api.lever.co/v0/postings/{slug}"
+    for board in (settings.ashby_boards or "").split(","):
+        slug = board.strip()
+        if re.fullmatch(r"[A-Za-z0-9_-]{2,80}", slug):
+            provider_urls[f"Ashby:{slug}"] = f"https://api.ashbyhq.com/posting-api/job-board/{slug}"
 
     async with httpx.AsyncClient(timeout=18, follow_redirects=True) as client:
         results = await asyncio.gather(

@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     # Comma-separated public ATS board identifiers configured by the operator.
     greenhouse_boards: str = ""
     lever_sites: str = ""
+    ashby_boards: str = ""
 
     cors_origins: list[str] = [
         "http://localhost:5173",

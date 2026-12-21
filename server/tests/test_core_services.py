@@ -91,3 +91,20 @@ def test_resume_path_rejects_another_users_folder(tmp_path, monkeypatch):
     other_file.write_bytes(b"%PDF-test")
     with pytest.raises(HTTPException):
         resume_service.resolve_resume_path(7, str(other_file))
+
+
+@pytest.mark.parametrize("item,expected", [
+    ({"title":"Security Analyst Intern","companyName":"Example Security","jobUrl":"https://jobs.ashbyhq.com/example/123","location":"Remote - India","isRemote":True,"descriptionHtml":"<p>Monitor SIEM alerts and investigate incidents.</p>","publishedAt":"2026-12-20T10:00:00Z","employmentType":"Internship","department":"Security","team":"SOC"},{"company":"Example Security","remote":True,"job_types":["Internship"],"tags":["Security","SOC"]}),
+])
+def test_normalize_ashby_public_job(item, expected):
+    job = _normalize(item, "Ashby:example")
+    assert job is not None
+    for key, value in expected.items():
+        assert job[key] == value
+    assert job["source"] == "Ashby:example"
+    assert "Monitor SIEM alerts" in job["description"]
+
+
+def test_normalize_ashby_rejects_non_https_apply_url():
+    item = {"title":"Security Intern","companyName":"Example","jobUrl":"http://jobs.example.com/1"}
+    assert _normalize(item, "Ashby:example") is None

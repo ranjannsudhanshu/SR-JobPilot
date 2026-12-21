@@ -47,6 +47,8 @@ services:
         sync: false
       - key: LEVER_SITES
         sync: false
+      - key: ASHBY_BOARDS
+        sync: false
   - type: worker
     name: sr-jobpilot-worker
     runtime: python
@@ -69,4 +71,6 @@ services:
       - key: GREENHOUSE_BOARDS
         sync: false
       - key: LEVER_SITES
+        sync: false
+      - key: ASHBY_BOARDS
         sync: false

@@ -7,7 +7,7 @@ SR JobPilot is an AI-assisted job discovery and application workspace built with
 - Multi-user registration, login and JWT-protected APIs.
 - Candidate profile and PDF/DOCX resume upload and text extraction.
 - Resume analysis that extracts candidate information for review.
-- Public job discovery through Arbeitnow, Remotive and RemoteOK; optional operator-configured Greenhouse and Lever boards; search, category, location, remote and skill-match filters.
+- Public job discovery through Arbeitnow, Remotive and RemoteOK; optional operator-configured Greenhouse, Lever and Ashby boards; search, category, location, remote and skill-match filters.
 - Gmail job-email intake using Google OAuth with read-only Gmail permission.
 - Job leads extracted from recent Gmail messages and stored per user.
 - Application preparation, persistent saved jobs, follow-up reminders, user-scoped review queue and manual employer-confirmation recording.
@@ -22,9 +22,10 @@ The public job-board APIs for Greenhouse and Lever can be enabled for specific e
 ```env
 GREENHOUSE_BOARDS=board_slug_one,board_slug_two
 LEVER_SITES=site_name_one,site_name_two
+ASHBY_BOARDS=board_name_one,board_name_two
 ```
 
-These identifiers are the public board slugs/site names used by the employer's official job board URL. Leave both values blank to use the three default public feeds only. Each configured board is fetched independently; an unavailable board is reported as temporarily unavailable and does not block other providers. This does not connect LinkedIn, Naukri, Indeed, Foundit or Internshala, and it does not provide application-submission credentials.
+These identifiers are the public board slugs/site names used by the employer's official job board URL. Leave all three values blank to use the three default public feeds only. Ashby boards use Ashby’s public posting API. Each configured board is fetched independently; an unavailable board is reported as temporarily unavailable and does not block other providers. Add the same `ASHBY_BOARDS` comma-separated variable to the Render API and worker services when deploying. This does not connect LinkedIn, Naukri, Indeed, Foundit or Internshala, and it does not provide application-submission credentials.
 
 ## Administrator setup\n\nSet `ADMIN_EMAILS` in the server environment to a comma-separated allowlist of administrator email addresses, then restart the API. Existing accounts matching the allowlist are promoted to the administrator role during the additive startup migration; new matching signups receive the role automatically. Do not expose this setting in the frontend. The admin dashboard provides aggregate metrics and account activation controls, but does not expose private resume contents or Gmail message content. Authentication endpoints have process-local rate limits; use a shared Redis-backed limiter before scaling the API across multiple instances.\n\n## Gmail job-intake setup
 
