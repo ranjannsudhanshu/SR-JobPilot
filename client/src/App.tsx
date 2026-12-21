@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import EmailAutomation from "./EmailAutomation";
 import CloudAgentSettings from "./CloudAgentSettings";
 import DailyReport from "./DailyReport";
+import FollowUps from "./FollowUps";
 import ResumeStudio from "./ResumeStudio";
 import ProfileManager from "./ProfileManager";
 import ApplicationTracker from "./ApplicationTracker";
@@ -39,6 +40,7 @@ type Page =
   | "Discover Jobs"
   | "Saved Jobs"
   | "Applications"
+  | "Follow-ups"
   | "Email Automation"
   | "Resume Studio"
   | "My Profile"
@@ -54,6 +56,7 @@ const navGroups = [
       { name: "Discover Jobs" as Page, icon: Search },
       { name: "Saved Jobs" as Page, icon: Bookmark },
       { name: "Applications" as Page, icon: BriefcaseBusiness },
+      { name: "Follow-ups" as Page, icon: Clock3 },
       { name: "My Profile" as Page, icon: Users },
       { name: "Email Automation" as Page, icon: Mail },
     ],
@@ -484,6 +487,8 @@ function Dashboard() {
           )}
 
           {page === "Applications" && <ApplicationTracker />}
+
+          {page === "Follow-ups" && <FollowUps />}
 
           {page === "Email Automation" && <EmailAutomation />}
 
