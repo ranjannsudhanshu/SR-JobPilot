@@ -1,22 +1,57 @@
-# SR JobPilot — Starter
+# SR JobPilot
 
-AI-assisted, multi-user job discovery and application management platform.
+SR JobPilot is an AI-assisted job discovery and application workspace built with FastAPI, SQLAlchemy, React, TypeScript and Vite.
 
-## Phase 1 starter
-- FastAPI backend
-- React + TypeScript + Vite frontend
-- PostgreSQL-ready configuration
-- Health endpoint
-- Initial user/job/application domain layout
+## Current capabilities
 
-This is a foundation, not a finished job automation product. Job-source connectors and application submission must be added incrementally using permitted APIs/feeds and user-authorized workflows.
+- Multi-user registration, login and JWT-protected APIs.
+- Candidate profile and PDF/DOCX resume upload and text extraction.
+- Resume analysis that extracts candidate information for review.
+- Job discovery through the existing Arbeitnow feed, with search, category, location, remote and skill-match filters.
+- Gmail job-email intake using Google OAuth with read-only Gmail permission.
+- Job leads extracted from recent Gmail messages and stored per user.
+- Application preparation and a review queue with user-scoped records.
+- Encrypted Gmail refresh-token storage using Fernet.
 
-## Requirements
-- Python 3.11+
-- Node.js 20+
-- PostgreSQL 15+ (optional for the first local smoke test)
+## Gmail job-intake setup
 
-## Run backend (Windows PowerShell)
+1. Create a Google Cloud project and configure the OAuth consent screen.
+2. Create an OAuth 2.0 Client ID with application type **Web application**.
+3. Add this authorized redirect URI:
+   `http://127.0.0.1:8000/api/automation/gmail/callback`
+4. Copy `server/.env.example` to `server/.env` and fill in `GMAIL_CLIENT_ID` and `GMAIL_CLIENT_SECRET`.
+5. Generate an encryption key:
+   ```powershell
+   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+   ```
+6. Put the generated value in `GMAIL_TOKEN_ENCRYPTION_KEY`. Keep it private and back it up securely; losing it means connected Gmail accounts must reconnect.
+7. Restart the API, sign in, then call `GET /api/automation/gmail/connect` with the user's Bearer token and open the returned `authorization_url`.
+8. Call `POST /api/automation/gmail/scan` to inspect recent job-related email and create job leads.
+
+Gmail access is read-only. The app searches recent messages using job-related Gmail query terms and stores parsed lead metadata, not full email bodies. Users can disconnect Gmail using `DELETE /api/automation/gmail/disconnect`.
+
+## Application automation safety
+
+JobPilot can identify job-related email, prepare application records and maintain a per-user review queue. It does **not** silently submit applications, invent candidate answers, bypass CAPTCHA/OTP, or accept legal declarations. An application must be reviewed by the user before any external submission. The current approval endpoint records that a lead is approved for the next step; it does not claim that an external application was submitted.
+
+## API endpoints
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/automation/gmail/connect` | Start Gmail OAuth |
+| GET | `/api/automation/gmail/callback` | OAuth callback |
+| GET | `/api/automation/gmail/status` | Check connection |
+| POST | `/api/automation/gmail/scan` | Scan recent job-related emails |
+| DELETE | `/api/automation/gmail/disconnect` | Remove Gmail connection |
+| GET | `/api/automation/leads` | List detected job leads |
+| POST | `/api/automation/leads/{id}/prepare` | Prepare an application for review |
+| GET | `/api/automation/applications` | List application records |
+| POST | `/api/automation/applications/{id}/approve` | Mark an application approved for the next step |
+
+## Local development
+
+### Backend (Windows PowerShell)
+
 ```powershell
 cd server
 py -3 -m venv .venv
@@ -25,18 +60,23 @@ pip install -r requirements.txt
 Copy-Item .env.example .env
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
-Open http://127.0.0.1:8000/docs
 
-## Run frontend (second terminal)
+Open http://127.0.0.1:8000/docs.
+
+### Frontend
+
 ```powershell
 cd client
 npm install
 Copy-Item .env.example .env
 npm run dev
 ```
-Open the Vite URL shown in the terminal.
 
-## Safety defaults
-- No applications are submitted by this starter.
-- Auto-apply requires explicit user consent, verified profile data, source-specific permission, and confirmation of successful submission.
-- CAPTCHA, OTP, legal declarations, and sensitive questions require the user.
+## Production checklist
+
+- Use HTTPS and production OAuth redirect URIs.
+- Use PostgreSQL and a persistent encrypted secret store.
+- Set a strong unique JWT secret and Fernet encryption key.
+- Configure exact production CORS origins.
+- Add database migrations before schema changes in production.
+- Complete provider-specific job source integrations and end-to-end tests before enabling any application submission workflow.
