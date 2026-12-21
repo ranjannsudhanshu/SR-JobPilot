@@ -312,3 +312,28 @@ def approve_application(application_id: int, current_user: User = Depends(get_cu
     application.updated_at = datetime.now(timezone.utc)
     db.commit()
     return {"success": True, "status": application.status, "message": "Approved for the next application step. This endpoint does not submit an external application."}
+
+
+@router.post("/applications/{application_id}/confirm-submission")
+def confirm_application_submission(application_id: int, payload: dict = Body(...), current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Record an employer-confirmed submission; this does not submit the external form."""
+    if payload.get("confirm_submission") is not True:
+        raise HTTPException(400, "Explicit submission confirmation is required.")
+    reference = str(payload.get("confirmation_reference") or "").strip()[:500]
+    if len(reference) < 3:
+        raise HTTPException(422, "Enter the employer confirmation ID, confirmation URL, or other reference.")
+    application = db.query(JobApplication).filter_by(id=application_id, user_id=current_user.id).first()
+    if not application:
+        raise HTTPException(404, "Application not found.")
+    if application.status != "approved_to_apply":
+        raise HTTPException(409, "Approve this application before recording its submission.")
+    if not application.application_url:
+        raise HTTPException(400, "The original application URL is missing.")
+    application.status = "submitted"
+    prior = application.notes or ""
+    audit = f"Submission manually confirmed by user on {datetime.now(timezone.utc).isoformat()}. Employer reference: {reference}"
+    application.notes = (prior + "\\n" + audit).strip()[-5000:]
+    application.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(application)
+    return {"success": True, "status": application.status, "message": "Submission confirmation recorded. SR JobPilot did not submit the external form."}
