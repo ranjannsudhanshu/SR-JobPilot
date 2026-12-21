@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, HttpUrl
 from sqlalchemy.exc import IntegrityError
@@ -14,6 +15,8 @@ from app.models.automation import GmailConnection, JobApplication, JobLead
 from app.models.discovered_job import DiscoveredJob
 from app.models.reporting import FollowUpTask, HRMessage, JobDiscoveryRun
 from app.models.agent_settings import AgentSettings
+from app.core.security import verify_password
+from app.services.resumes import UPLOAD_DIR
 
 router = APIRouter(prefix="/api/account", tags=["Account workspace"])
 
@@ -131,4 +134,61 @@ def export_account_data(current_user: User = Depends(get_current_user), db: Sess
         "agent_settings": _export_rows(db.query(AgentSettings).filter_by(user_id=uid), AgentSettings),
         "gmail_connection": {"connected": bool(connection), "email": connection.gmail_email if connection else None},
         "security_note": "Passwords, OAuth refresh tokens, encryption keys and server file paths are intentionally excluded.",
+    }
+
+
+class AccountDeleteRequest(BaseModel):
+    password: str = Field(min_length=8, max_length=256)
+    confirmation: str = Field(min_length=6, max_length=20)
+
+
+@router.delete("")
+def delete_account(
+    data: AccountDeleteRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Permanently delete the authenticated user's workspace after password confirmation."""
+    if data.confirmation != "DELETE":
+        raise HTTPException(422, "Type DELETE exactly to confirm permanent account deletion.")
+    if not verify_password(data.password, current_user.hashed_password):
+        raise HTTPException(401, "The password is incorrect. Your account was not deleted.")
+
+    user_id = current_user.id
+    # Delete dependent rows explicitly so cleanup also works on SQLite development databases.
+    dependent_models = [
+        FollowUpTask,
+        JobApplication,
+        JobLead,
+        DiscoveredJob,
+        SavedJob,
+        HRMessage,
+        JobDiscoveryRun,
+        AgentSettings,
+        GmailConnection,
+        ResumeDocument,
+        CareerProfile,
+        CandidateProfile,
+    ]
+    for model in dependent_models:
+        db.query(model).filter(model.user_id == user_id).delete(synchronize_session=False)
+
+    db.delete(current_user)
+    db.commit()
+
+    # Resume files are stored in a dedicated per-user directory; never unlink paths from DB values.
+    user_folder = UPLOAD_DIR / f"user_{user_id}"
+    if user_folder.exists() and user_folder.is_dir():
+        for item in user_folder.iterdir():
+            if item.is_file() or item.is_symlink():
+                item.unlink(missing_ok=True)
+        try:
+            user_folder.rmdir()
+        except OSError:
+            pass
+
+    return {
+        "success": True,
+        "message": "Your SR JobPilot account and workspace data have been permanently deleted.",
+        "google_access_note": "If Gmail was connected, also remove SR JobPilot access from your Google Account security settings.",
     }
