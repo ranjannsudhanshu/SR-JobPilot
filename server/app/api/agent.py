@@ -16,6 +16,7 @@ class AgentSettingsUpdate(BaseModel):
     background_search_enabled: bool | None = None
     gmail_monitor_enabled: bool | None = None
     daily_report_enabled: bool | None = None
+    daily_digest_email_enabled: bool | None = None
     search_interval_hours: int | None = Field(default=None, ge=1, le=24)
 
 
@@ -36,7 +37,9 @@ def read_agent_settings(current_user: User = Depends(get_current_user), db: Sess
         "background_search_enabled": row.background_search_enabled,
         "gmail_monitor_enabled": row.gmail_monitor_enabled,
         "daily_report_enabled": row.daily_report_enabled,
+        "daily_digest_email_enabled": row.daily_digest_email_enabled,
         "search_interval_hours": row.search_interval_hours,
+        "last_daily_digest_at": row.last_daily_digest_at,
         "last_search_at": row.last_search_at,
         "last_gmail_scan_at": row.last_gmail_scan_at,
     }}
@@ -55,6 +58,7 @@ def update_agent_settings(data: AgentSettingsUpdate, current_user: User = Depend
         "background_search_enabled": row.background_search_enabled,
         "gmail_monitor_enabled": row.gmail_monitor_enabled,
         "daily_report_enabled": row.daily_report_enabled,
+        "daily_digest_email_enabled": row.daily_digest_email_enabled,
         "search_interval_hours": row.search_interval_hours,
     }}
 
