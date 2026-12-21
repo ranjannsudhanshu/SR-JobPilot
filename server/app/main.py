@@ -14,6 +14,7 @@ from app.api.account import router as account_router
 from app.api.reporting import router as reporting_router
 from app.api.agent import router as agent_router
 from app.api.career_profiles import router as career_profiles_router
+from app.api.career_tools import router as career_tools_router
 from app.db_migrations import run_additive_migrations
 
 
@@ -44,6 +45,7 @@ app.include_router(account_router)
 app.include_router(reporting_router)
 app.include_router(agent_router)
 app.include_router(career_profiles_router)
+app.include_router(career_tools_router)
 
 
 @app.get("/")
@@ -60,5 +62,5 @@ def health():
     return {
         "status": "healthy",
         "database": "configured",
-        "features": ["authentication", "resume-analysis", "multi-source-job-discovery", "gmail-job-intake", "hr-reply-classification", "daily-reports", "follow-up-reminders", "cloud-agent-settings"],
+        "features": ["authentication", "resume-analysis", "multi-source-job-discovery", "gmail-job-intake", "hr-reply-classification", "daily-reports", "follow-up-reminders", "cloud-agent-settings", "multi-career-profiles", "profile-linked-resumes", "ats-check", "skill-gap-analysis", "cover-letter-templates", "interview-question-bank", "job-scam-screening"],
     }
