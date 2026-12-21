@@ -2,7 +2,7 @@ from urllib.parse import urlparse
 
 
 SUPPORTED_ATS_HOSTS = {
-    "Greenhouse": ("boards.greenhouse.io",),
+    "Greenhouse": ("boards.greenhouse.io", "job-boards.greenhouse.io",),
     "Lever": ("jobs.lever.co",),
     "Ashby": ("jobs.ashbyhq.com",),
 }
