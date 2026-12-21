@@ -1,6 +1,8 @@
 
 import io
 import re
+import os
+import tempfile
 import uuid
 import zipfile
 from pathlib import Path
@@ -17,6 +19,30 @@ MAX_PDF_PAGES = 30
 _default_upload_dir = Path(__file__).resolve().parents[2] / "uploads" / "resumes"
 _configured_upload_dir = Path(settings.resume_upload_dir).expanduser() if settings.resume_upload_dir else None
 UPLOAD_DIR = (_configured_upload_dir if _configured_upload_dir and _configured_upload_dir.is_absolute() else (_default_upload_dir.parent.parent / _configured_upload_dir if _configured_upload_dir else _default_upload_dir))
+
+
+
+def probe_upload_storage(upload_dir: Path | None = None) -> bool:
+    """Verify the configured upload directory can complete a durable local write/read cycle."""
+    directory = Path(upload_dir or UPLOAD_DIR)
+    probe_path = None
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        descriptor, raw_path = tempfile.mkstemp(prefix=".sr-jobpilot-storage-check-", dir=str(directory))
+        probe_path = Path(raw_path)
+        with os.fdopen(descriptor, "wb") as probe_file:
+            probe_file.write(b"sr-jobpilot-storage-check")
+            probe_file.flush()
+            os.fsync(probe_file.fileno())
+        return probe_path.read_bytes() == b"sr-jobpilot-storage-check"
+    except OSError:
+        return False
+    finally:
+        if probe_path is not None:
+            try:
+                probe_path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def extract_resume_text(filename: str, content: bytes) -> tuple[str, str]:

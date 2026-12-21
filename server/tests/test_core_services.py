@@ -170,3 +170,20 @@ def test_resume_path_rejects_symlink_escape(tmp_path, monkeypatch):
     with pytest.raises(HTTPException) as escaped:
         resume_service.resolve_resume_path(7, str(link))
     assert escaped.value.status_code == 400
+
+
+
+def test_resume_storage_probe_completes_write_read_and_cleanup(tmp_path):
+    from app.services.resumes import probe_upload_storage
+
+    storage = tmp_path / "resume-storage"
+    assert probe_upload_storage(storage) is True
+    assert list(storage.iterdir()) == []
+
+
+def test_resume_storage_probe_fails_when_path_is_not_a_directory(tmp_path):
+    from app.services.resumes import probe_upload_storage
+
+    not_a_directory = tmp_path / "ordinary-file"
+    not_a_directory.write_text("not a directory")
+    assert probe_upload_storage(not_a_directory) is False

@@ -2,7 +2,6 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
-import os
 
 from app.core.config import settings
 from app.db import Base, engine
@@ -20,7 +19,7 @@ from app.api.career_tools import router as career_tools_router
 from app.api.admin import router as admin_router
 from app.core.rate_limit import rate_limit_middleware
 from app.db_migrations import run_additive_migrations
-from app.services.resumes import UPLOAD_DIR
+from app.services.resumes import UPLOAD_DIR, probe_upload_storage
 
 Base.metadata.create_all(bind=engine)
 run_additive_migrations()
@@ -78,13 +77,15 @@ def readiness():
     checks["gmail_oauth"] = {"ok": all((settings.gmail_client_id, settings.gmail_client_secret, settings.gmail_redirect_uri, settings.gmail_token_encryption_key))}
     checks["ai_copilot"] = {"ok": bool(settings.ai_api_key)}
 
-    try:
-        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-        storage_writable = UPLOAD_DIR.is_dir() and os.access(UPLOAD_DIR, os.W_OK)
-    except OSError:
-        storage_writable = False
-    persistent_storage = bool(settings.resume_storage_persistent and settings.resume_upload_dir and storage_writable)
-    checks["resume_storage"] = {"ok": persistent_storage, "mode": "persistent_volume" if persistent_storage else "local_or_unverified_disk", "writable": storage_writable}
+    storage_round_trip = probe_upload_storage(UPLOAD_DIR)
+    persistent_storage = bool(settings.resume_storage_persistent and settings.resume_upload_dir and storage_round_trip)
+    checks["resume_storage"] = {
+        "ok": persistent_storage,
+        "mode": "persistent_volume" if persistent_storage else "local_or_unverified_disk",
+        "writable": storage_round_trip,
+        "read_write_probe": storage_round_trip,
+        "persistence_configured": bool(settings.resume_storage_persistent and settings.resume_upload_dir),
+    }
     if production and not persistent_storage:
         blocking.append("persistent_resume_storage_required")
     if production and not smtp_ready:
