@@ -33,6 +33,23 @@ export default function CloudAgentSettings() {
     finally { setSaving(false); }
   }
 
+  async function exportData() {
+    setError(""); setMessage("");
+    try {
+      const response = await fetch(API + "/api/account/export", { headers: { Authorization: "Bearer " + token } });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not export account data.");
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = objectUrl;
+      link.download = "sr-jobpilot-account-export.json";
+      link.click();
+      URL.revokeObjectURL(objectUrl);
+      setMessage("Your account data export has been prepared.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Export failed."); }
+  }
+
   const toggle = (key: "background_search_enabled" | "gmail_monitor_enabled" | "daily_report_enabled" | "daily_digest_email_enabled", label: string, description: string) => (
     <label className="ca-toggle-row"><span><strong>{label}</strong><small>{description}</small></span>
       <input type="checkbox" checked={settings[key]} disabled={loading || saving} onChange={e => void save({ [key]: e.target.checked })} />
@@ -43,6 +60,7 @@ export default function CloudAgentSettings() {
     <style>{".ca-panel{background:#111526;border:1px solid #ffffff1b;border-radius:16px;padding:22px;color:#edf0ff;margin-bottom:18px}.ca-panel h3{margin:0 0 6px;font-size:18px}.ca-panel p{margin:0 0 18px;color:#9da7c1;font-size:12px}.ca-toggle-row{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:16px 0;border-top:1px solid #ffffff12;cursor:pointer}.ca-toggle-row span{display:grid;gap:5px}.ca-toggle-row strong{font-size:13px}.ca-toggle-row small{font-size:11px;color:#9da7c1;max-width:540px;line-height:1.5}.ca-toggle-row input{width:18px;height:18px;accent-color:#9a7bff}.ca-select{background:#0c1020;color:white;border:1px solid #343b58;border-radius:8px;padding:9px 12px}.ca-message{color:#9ce2bc;font-size:11px;margin-top:10px}.ca-error{color:#ffaaaa;font-size:11px;margin-top:10px}.ca-note{padding:12px;border-radius:10px;background:#8b75ff16;color:#c4b9ff;font-size:11px;line-height:1.6;margin-top:14px}"}</style>
     <h3>24×7 Cloud Career Agent</h3>
     <p>Choose which background tasks SR JobPilot may run for your account. Automatic job search and Gmail monitoring are opt-in.</p>
+    <button type="button" onClick={() => void exportData()} disabled={loading || saving} style={{ background: "#7558db", color: "white", border: 0, borderRadius: 8, padding: "10px 14px", cursor: "pointer", justifySelf: "start" }}>Export my account data (JSON)</button>
     {loading ? <p>Loading preferences…</p> : <>
       {toggle("background_search_enabled", "Automatic job discovery", "Find and record matching jobs while you are offline.")}
       {toggle("gmail_monitor_enabled", "Gmail and HR inbox monitoring", "Check connected Gmail for job leads, recruiter replies and interview messages.")}
