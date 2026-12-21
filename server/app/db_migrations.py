@@ -11,6 +11,11 @@ def run_additive_migrations():
     inspector = inspect(engine)
     tables = set(inspector.get_table_names())
     statements = {
+        "career_profiles": [
+            ("contact_name", "VARCHAR(150)"),
+            ("contact_email", "VARCHAR(255)"),
+            ("contact_phone", "VARCHAR(50)"),
+        ],
         "resume_documents": [
             ("career_profile_id", "INTEGER"),
         ],
