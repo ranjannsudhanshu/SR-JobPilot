@@ -5,12 +5,15 @@ const API = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8001";
 type Settings = { background_search_enabled: boolean; gmail_monitor_enabled: boolean; daily_report_enabled: boolean; daily_digest_email_enabled: boolean; search_interval_hours: number; last_search_at?: string | null; last_gmail_scan_at?: string | null };
 
 export default function CloudAgentSettings() {
-  const { token } = useAuth();
+  const { token, signOut } = useAuth();
   const [settings, setSettings] = useState<Settings>({ background_search_enabled: false, gmail_monitor_enabled: false, daily_report_enabled: true, daily_digest_email_enabled: false, search_interval_hours: 6 });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [deletePassword, setDeletePassword] = useState("");
+  const [deleteConfirmation, setDeleteConfirmation] = useState("");
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -50,6 +53,23 @@ export default function CloudAgentSettings() {
     } catch (e) { setError(e instanceof Error ? e.message : "Export failed."); }
   }
 
+  async function deleteAccount() {
+    if (deleteConfirmation !== "DELETE") { setError("Type DELETE exactly to confirm account deletion."); return; }
+    if (!window.confirm("Permanently delete your SR JobPilot account, resumes, applications and all workspace data? This cannot be undone.")) return;
+    setDeleting(true); setError(""); setMessage("");
+    try {
+      const response = await fetch(API + "/api/account", {
+        method: "DELETE",
+        headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+        body: JSON.stringify({ password: deletePassword, confirmation: deleteConfirmation })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Account deletion failed.");
+      signOut();
+    } catch (e) { setError(e instanceof Error ? e.message : "Account deletion failed."); }
+    finally { setDeleting(false); }
+  }
+
   const toggle = (key: "background_search_enabled" | "gmail_monitor_enabled" | "daily_report_enabled" | "daily_digest_email_enabled", label: string, description: string) => (
     <label className="ca-toggle-row"><span><strong>{label}</strong><small>{description}</small></span>
       <input type="checkbox" checked={settings[key]} disabled={loading || saving} onChange={e => void save({ [key]: e.target.checked })} />
@@ -75,6 +95,18 @@ export default function CloudAgentSettings() {
       {settings.last_search_at && <p>Last background search: {new Date(settings.last_search_at).toLocaleString()}</p>}
       {settings.last_gmail_scan_at && <p>Last Gmail scan: {new Date(settings.last_gmail_scan_at).toLocaleString()}</p>}
     </>}
+    <div className="ca-note" style={{ border: "1px solid #b45b5b55", background: "#b45b5b12", color: "#f0b4b4" }}>
+      <strong>Delete account permanently</strong>
+      <p style={{ margin: "8px 0" }}>This permanently removes your profile, resumes, saved jobs, applications, follow-ups, Gmail connection record and workspace data. This action cannot be undone.</p>
+      <label style={{ display: "grid", gap: 6, marginTop: 10 }}>Current password
+        <input type="password" autoComplete="current-password" value={deletePassword} onChange={e => setDeletePassword(e.target.value)} style={{ background: "#0c1020", color: "white", border: "1px solid #55404a", borderRadius: 7, padding: 10 }} />
+      </label>
+      <label style={{ display: "grid", gap: 6, marginTop: 10 }}>Type DELETE to confirm
+        <input value={deleteConfirmation} onChange={e => setDeleteConfirmation(e.target.value)} placeholder="DELETE" style={{ background: "#0c1020", color: "white", border: "1px solid #55404a", borderRadius: 7, padding: 10 }} />
+      </label>
+      <button type="button" onClick={() => void deleteAccount()} disabled={deleting || !deletePassword || deleteConfirmation !== "DELETE"} style={{ marginTop: 12, background: "#9f3e50", color: "white", border: 0, borderRadius: 8, padding: "10px 14px", cursor: "pointer", opacity: deleting ? .6 : 1 }}>{deleting ? "Deleting account…" : "Permanently delete my account"}</button>
+      <small style={{ display: "block", marginTop: 9 }}>Gmail access should also be revoked from your Google Account security settings after deletion.</small>
+    </div>
     {saving && <div className="ca-message">Saving…</div>}{message && <div className="ca-message">{message}</div>}{error && <div className="ca-error">{error}</div>}
   </section>;
 }
