@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -58,7 +58,3 @@ def update_agent_settings(data: AgentSettingsUpdate, current_user: User = Depend
         "search_interval_hours": row.search_interval_hours,
     }}
 
-
-@router.post("/run-now")
-async def run_agent_now(current_user: User = Depends(get_current_user)):
-    raise HTTPException(501, "On-demand execution will be enabled after the cloud worker is deployed. Use the normal job search and Gmail scan actions meanwhile.")
