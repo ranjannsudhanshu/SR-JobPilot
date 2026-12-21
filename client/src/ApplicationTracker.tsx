@@ -25,7 +25,7 @@ export default function ApplicationTracker() {
   const [filter, setFilter] = useState("all");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState("");\n  const [readiness, setReadiness] = useState<Record<number, any>>({});\n  const [checkingId, setCheckingId] = useState<number | null>(null);
   const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
 
   const load = useCallback(async () => {
@@ -61,6 +61,18 @@ export default function ApplicationTracker() {
       setMessage("Application added to your tracker."); await load();
     } catch (err) { setError(err instanceof Error ? err.message : "Could not add application."); }
     finally { setBusy(false); }
+  }
+
+
+  async function checkReadiness(id: number) {
+    setCheckingId(id); setError(""); setMessage("");
+    try {
+      const response = await fetch(API + "/api/automation/applications/" + id + "/readiness", { headers: { Authorization: "Bearer " + token } });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not check application readiness.");
+      setReadiness(current => ({ ...current, [id]: data }));
+    } catch (err) { setError(err instanceof Error ? err.message : "Readiness check failed."); }
+    finally { setCheckingId(null); }
   }
 
   async function approveApplication(id: number) {
@@ -157,7 +169,7 @@ export default function ApplicationTracker() {
       {visible.length === 0 ? <p style={{ color: "#9da7c1", padding: 15 }}>No applications in this view yet. Add your first entry above or prepare one from an email lead.</p> : <div style={{ display: "grid", gap: 10 }}>{visible.map(item => <article key={item.id} style={{ background: "#171c30", border: "1px solid #ffffff18", borderRadius: 11, padding: 14, display: "grid", gap: 10 }}><div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}><div><strong style={{ fontSize: 15 }}>{item.job_title}</strong><div style={{ color: "#b6a4ff", fontSize: 12 }}>{item.company}<div style={{ color: "#9da7c1", fontSize: 10, marginTop: 4 }}>Profile: {profiles.find(p => p.id === item.career_profile_id)?.profile_name || "Not linked"} · Resume: {resumes.find(r => r.id === item.resume_document_id)?.filename || "Not linked"}</div></div></div><label style={{ fontSize: 10, color: "#9da7c1" }}>STATUS<select value={item.status} onChange={e => void updateStatus(item.id, e.target.value)} style={{ ...field, display: "block", marginTop: 4 }}>{item.status === "approved_to_apply" && <option value="approved_to_apply" disabled>Approved to apply</option>}{statuses.filter(s => s !== "approved_to_apply").map(s => <option key={s} value={s}>{label(s)}</option>)}</select></label></div>
       <div style={{ color: "#929db8", fontSize: 10, display: "flex", gap: 14, flexWrap: "wrap" }}><span><CalendarDays size={12} /> Added {new Date(item.created_at).toLocaleDateString()}</span><span>Updated {new Date(item.updated_at).toLocaleDateString()}</span><span>Source: {item.source || "Manual entry"}</span></div>
       {item.notes && <div style={{ color: "#c2c9dc", fontSize: 11, display: "flex", gap: 7 }}><MessageSquareText size={14} />{item.notes}</div>}
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}><button onClick={() => void scheduleFollowUp(item)} style={{ background: "#292447", color: "#d8ceff", border: "1px solid #7558db66", borderRadius: 7, padding: "8px 10px", cursor: "pointer", fontSize: 10 }}><CalendarDays size={13} /> Set follow-up reminder</button>{item.application_url && <a href={item.application_url} target="_blank" rel="noreferrer" style={{ color: "#b6a4ff", fontSize: 11, textDecoration: "none" }}>Open application link <ExternalLink size={13} /></a>}{item.status === "approved_to_apply" && <button onClick={() => void confirmSubmission(item.id)} style={{ justifySelf: "start", background: "#245b48", color: "#d7ffea", border: "1px solid #4bcb9a66", borderRadius: 8, padding: "9px 12px", cursor: "pointer" }}>I submitted — record confirmation</button>}{item.status !== "approved_to_apply" && item.status !== "applied" && item.status !== "submitted" && item.application_url && <button onClick={() => void approveApplication(item.id)} style={{ justifySelf: "start", background: "#7558db", color: "white", border: 0, borderRadius: 7, padding: "8px 11px", cursor: "pointer", fontSize: 10 }}>Approve next step</button>}</div></article>)}</div>}
+      {readiness[item.id] && <div style={{ background: "#0c1425", border: "1px solid #52638a66", borderRadius: 9, padding: 12, display: "grid", gap: 7 }}><div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}><strong style={{ color: "#d8ceff", fontSize: 12 }}>Application readiness · {readiness[item.id].readiness_score}%</strong><span style={{ color: "#9da7c1", fontSize: 10 }}>Detected: {readiness[item.id].ats_platform}</span></div>{readiness[item.id].required_items?.length > 0 && <div style={{ color: "#ffcb9a", fontSize: 11 }}>Required: {readiness[item.id].required_items.join(" · ")}</div>}{readiness[item.id].recommended_items?.length > 0 && <div style={{ color: "#c3cbea", fontSize: 11 }}>Recommended: {readiness[item.id].recommended_items.join(" · ")}</div>}<div style={{ color: "#9da7c1", fontSize: 10 }}>{readiness[item.id].next_step}</div><div style={{ color: "#e4b77a", fontSize: 10 }}>{readiness[item.id].notice}</div></div>}<div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}><button disabled={checkingId === item.id} onClick={() => void checkReadiness(item.id)} style={{ background: "#1e3040", color: "#c6eaff", border: "1px solid #5ba4d866", borderRadius: 7, padding: "8px 10px", cursor: "pointer", fontSize: 10 }}>{checkingId === item.id ? "Checking..." : "Check apply readiness"}</button><button onClick={() => void scheduleFollowUp(item)} style={{ background: "#292447", color: "#d8ceff", border: "1px solid #7558db66", borderRadius: 7, padding: "8px 10px", cursor: "pointer", fontSize: 10 }}><CalendarDays size={13} /> Set follow-up reminder</button>{item.application_url && <a href={item.application_url} target="_blank" rel="noreferrer" style={{ color: "#b6a4ff", fontSize: 11, textDecoration: "none" }}>Open application link <ExternalLink size={13} /></a>}{item.status === "approved_to_apply" && <button onClick={() => void confirmSubmission(item.id)} style={{ justifySelf: "start", background: "#245b48", color: "#d7ffea", border: "1px solid #4bcb9a66", borderRadius: 8, padding: "9px 12px", cursor: "pointer" }}>I submitted — record confirmation</button>}{item.status !== "approved_to_apply" && item.status !== "applied" && item.status !== "submitted" && item.application_url && <button onClick={() => void approveApplication(item.id)} style={{ justifySelf: "start", background: "#7558db", color: "white", border: 0, borderRadius: 7, padding: "8px 11px", cursor: "pointer", fontSize: 10 }}>Approve next step</button>}</div></article>)}</div>}
     </section>
     {message && <p style={{ color: "#9ce2bc", margin: 0 }}>{message}</p>}{error && <p style={{ color: "#ffaaaa", margin: 0 }}>{error}</p>}
   </div>;

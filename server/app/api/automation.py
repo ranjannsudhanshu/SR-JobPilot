@@ -5,7 +5,7 @@ from email.mime.application import MIMEApplication
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 
 import httpx
 import jwt
@@ -296,6 +296,79 @@ def update_application(application_id: int, payload: dict = Body(...), current_u
     db.commit()
     db.refresh(application)
     return {"success": True, "application": {"id": application.id, "status": application.status, "notes": application.notes, "updated_at": application.updated_at}}
+
+
+
+@router.get("/applications/{application_id}/readiness")
+def application_readiness(application_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Preflight an application using the user's own profile and linked resume; never submits a form."""
+    application = db.query(JobApplication).filter_by(id=application_id, user_id=current_user.id).first()
+    if not application:
+        raise HTTPException(404, "Application not found.")
+
+    profile = db.query(CareerProfile).filter_by(id=application.career_profile_id, user_id=current_user.id).first() if application.career_profile_id else None
+    resume = db.query(ResumeDocument).filter_by(id=application.resume_document_id, user_id=current_user.id).first() if application.resume_document_id else None
+    resume_valid = bool(resume and profile and resume.career_profile_id == profile.id and Path(resume.file_path).is_file())
+    required = []
+    recommended = []
+    def check(label, value, target):
+        (required if not value or not str(value).strip() else target).append(label)
+    if not profile:
+        required.extend(["Career profile", "Contact name", "Contact email", "Contact phone", "Education", "Skills"])
+    else:
+        check("Contact name", profile.contact_name, required)
+        check("Contact email", profile.contact_email, required)
+        check("Contact phone", profile.contact_phone, recommended)
+        check("Education", profile.education, required)
+        check("Skills", profile.skills, required)
+        check("Experience or projects", profile.experience or profile.projects, recommended)
+        check("Professional summary", profile.summary or profile.headline, recommended)
+    if not resume_valid:
+        required.append("A resume linked to this career profile")
+    if not application.application_url:
+        required.append("Verified application URL")
+        host = None
+        ats = "unknown"
+    else:
+        parsed = urlparse(application.application_url.strip())
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme != "https" or not host or "." not in host or parsed.username or parsed.password:
+            required.append("A valid HTTPS application URL")
+            ats = "invalid_or_unverified"
+        elif host == "boards.greenhouse.io" or host.endswith(".greenhouse.io"):
+            ats = "Greenhouse"
+        elif host == "jobs.lever.co" or host.endswith(".lever.co"):
+            ats = "Lever"
+        elif host == "jobs.ashbyhq.com" or host.endswith(".ashbyhq.com"):
+            ats = "Ashby"
+        elif host.endswith(".myworkdayjobs.com"):
+            ats = "Workday"
+        elif host.endswith(".smartrecruiters.com"):
+            ats = "SmartRecruiters"
+        else:
+            ats = "External careers site"
+    score_items = 6
+    complete = score_items - min(score_items, len(required))
+    readiness = round((complete / score_items) * 100)
+    return {
+        "success": True,
+        "application_id": application.id,
+        "company": application.company,
+        "job_title": application.job_title,
+        "readiness_score": readiness,
+        "ready_for_review": not required,
+        "ats_platform": ats,
+        "host": host,
+        "required_items": required,
+        "recommended_items": recommended,
+        "checks": {
+            "career_profile_linked": bool(profile),
+            "resume_linked_and_available": resume_valid,
+            "application_url_https": bool(application.application_url and urlparse(application.application_url.strip()).scheme == "https" and host and "." in host),
+        },
+        "next_step": "Review the employer's official form, verify every prefilled field, and submit it yourself. CAPTCHA, OTP and legal declarations always require your direct action.",
+        "notice": "This is a profile/resume readiness check only. SR JobPilot has not opened, filled or submitted the employer's application form.",
+    }
 
 
 @router.post("/applications/{application_id}/approve")
