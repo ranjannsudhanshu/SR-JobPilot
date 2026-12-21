@@ -105,6 +105,65 @@ async def send_daily_digest(db: Session, connection: GmailConnection, user_id: i
         return sent.json()
 
 
+def _process_career_profile(db: Session, user_id: int, profile: CareerProfile) -> tuple[int, int]:
+    """Run and persist one profile's discovery inside the caller's transaction."""
+    resume = (
+        db.query(ResumeDocument)
+        .filter_by(user_id=user_id, career_profile_id=profile.id)
+        .order_by(ResumeDocument.uploaded_at.desc())
+        .first()
+    )
+    # Keep both profile-entered skills and resume-derived skills in matching.
+    skills_text = "\\n".join(
+        part for part in (profile.skills or "", resume.extracted_text if resume else "")
+        if part.strip()
+    )
+    skills = extract_skills(skills_text, limit=60)
+    result = asyncio.run(discover_jobs(
+        search=(profile.preferred_roles or "").replace("\\n", " ").strip(),
+        category="all",
+        location=profile.preferred_location or "",
+        remote=True if (profile.work_mode or "").lower() == "remote" or "remote" in (profile.preferred_job_type or "").lower() else None,
+        skills=skills[:40],
+    ))
+    found = result.get("total", len(result.get("jobs", [])))
+    persisted = persist_discovered_jobs(db, user_id, profile.id, result.get("jobs", []))
+    db.add(JobDiscoveryRun(user_id=user_id, source=f"cloud_profile_{profile.id}", jobs_found=found))
+    return found, persisted
+
+
+def _run_profiles_independently(
+    db: Session,
+    user_id: int,
+    profiles: list[CareerProfile],
+    processor=None,
+) -> tuple[int, int]:
+    """Commit each profile separately so one provider/profile failure cannot erase others."""
+    process = processor or _process_career_profile
+    successful = 0
+    total_found = 0
+    for profile in profiles:
+        try:
+            # A savepoint protects the current profile; the commit makes earlier
+            # successful profiles durable before moving to the next one.
+            with db.begin_nested():
+                found, persisted = process(db, user_id, profile)
+            db.commit()
+            successful += 1
+            total_found += found
+            logger.info(
+                "Background search completed for user_id=%s profile_id=%s; jobs=%s stored=%s",
+                user_id, profile.id, found, persisted,
+            )
+        except Exception:
+            db.rollback()
+            logger.exception(
+                "Background search failed for user_id=%s profile_id=%s; continuing with remaining profiles",
+                user_id, profile.id,
+            )
+    return successful, total_found
+
+
 def run_agent_cycle():
     db: Session = SessionLocal()
     try:
@@ -126,31 +185,23 @@ def run_agent_cycle():
                         db.add(fallback)
                         db.flush()
                         db.query(ResumeDocument).filter_by(user_id=user_id, career_profile_id=None).update({"career_profile_id": fallback.id})
-                        profiles = [fallback]
-                    total_found = 0
-                    for profile in profiles:
-                        resume = db.query(ResumeDocument).filter_by(user_id=user_id, career_profile_id=profile.id).order_by(ResumeDocument.uploaded_at.desc()).first()
-                        # Keep both profile-entered skills and resume-derived skills in matching.
-                        skills_text = "\n".join(part for part in (profile.skills or "", resume.extracted_text if resume else "") if part.strip())
-                        skills = extract_skills(skills_text, limit=60)
-                        result = asyncio.run(discover_jobs(
-                            search=(profile.preferred_roles or "").replace("\n", " ").strip(),
-                            category="all",
-                            location=profile.preferred_location or "",
-                            remote=True if (profile.work_mode or "").lower() == "remote" or "remote" in (profile.preferred_job_type or "").lower() else None,
-                            skills=skills[:40],
-                        ))
-                        found = result.get("total", len(result.get("jobs", [])))
-                        persisted = persist_discovered_jobs(db, user_id, profile.id, result.get("jobs", []))
-                        total_found += found
-                        db.add(JobDiscoveryRun(user_id=user_id, source=f"cloud_profile_{profile.id}", jobs_found=found))
-                        logger.info("Background search completed for user_id=%s profile_id=%s; jobs=%s stored=%s", user_id, profile.id, found, persisted)
-                    prefs.last_search_at = datetime.now(timezone.utc)
-                    db.commit()
-                    logger.info("Background searches completed for user_id=%s; profiles=%s jobs=%s", user_id, len(profiles), total_found)
+                        db.commit()
+                        profiles = db.query(CareerProfile).filter_by(user_id=user_id).all()
+
+                    successful, total_found = _run_profiles_independently(db, user_id, profiles)
+                    # Record the attempt even when every profile failed, preventing a
+                    # 15-minute retry storm. The next normal interval retries the user.
+                    prefs = db.query(AgentSettings).filter_by(user_id=user_id).first()
+                    if prefs:
+                        prefs.last_search_at = datetime.now(timezone.utc)
+                        db.commit()
+                    logger.info(
+                        "Background searches finished for user_id=%s; profiles_succeeded=%s/%s jobs=%s",
+                        user_id, successful, len(profiles), total_found,
+                    )
                 except Exception:
                     db.rollback()
-                    logger.exception("Background search failed for user_id=%s", user_id)
+                    logger.exception("Background search cycle failed for user_id=%s", user_id)
 
             if prefs.daily_digest_email_enabled and is_due(prefs.last_daily_digest_at, timedelta(hours=24)):
                 connection = db.query(GmailConnection).filter_by(user_id=user_id).first()
@@ -162,8 +213,6 @@ def run_agent_cycle():
                         logger.info("Daily digest sent for user_id=%s message_id=%s", user_id, result.get("id"))
                     except Exception:
                         db.rollback()
-                        # Throttle failed attempts too; otherwise a missing Gmail send grant
-                        # would generate an error and token refresh every 15 minutes.
                         retry_row = db.query(AgentSettings).filter_by(user_id=user_id).first()
                         if retry_row:
                             retry_row.last_daily_digest_at = datetime.now(timezone.utc)
