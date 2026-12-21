@@ -1,5 +1,5 @@
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import EmailAutomation from "./EmailAutomation";
 import CloudAgentSettings from "./CloudAgentSettings";
 import DailyReport from "./DailyReport";
@@ -128,8 +128,10 @@ function Dashboard() {
   const [apiOnline, setApiOnline] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const jobsRequestId = useRef(0);
 
   async function loadJobs() {
+    const requestId = ++jobsRequestId.current;
     setLoading(true);
     setError("");
     try {
@@ -142,33 +144,50 @@ function Dashboard() {
       if (!data.success || !Array.isArray(data.jobs)) {
         throw new Error("Unexpected response from job service.");
       }
+      if (requestId !== jobsRequestId.current) return;
       setJobs(data.jobs);
       const trackerResponse = await fetch(`${API}/api/automation/applications`, { headers: { Authorization: `Bearer ${token}` } });
+      if (requestId !== jobsRequestId.current) return;
       if (trackerResponse.ok) {
         const trackerData = await trackerResponse.json();
         const trackedUrls = new Set((trackerData.applications || []).map((item: any) => item.application_url).filter(Boolean));
         setApplied(data.jobs.filter((job: Job) => trackedUrls.has(job.url)).map((job: Job) => job.id));
       }
-      setApiOnline(true);
+      if (requestId === jobsRequestId.current) setApiOnline(true);
     } catch {
-      setError(
-        "Unable to load live jobs. Make sure the SR JobPilot backend is running on port 8001."
-      );
-      setApiOnline(false);
+      if (requestId === jobsRequestId.current) {
+        setError("Unable to load live jobs. Check the backend connection and try again.");
+        setApiOnline(false);
+      }
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (requestId === jobsRequestId.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }
 
   useEffect(() => {
+    let active = true;
     fetch(`${API}/api/career-profiles/`, { headers: { Authorization: `Bearer ${token}` } })
-      .then(response => response.json())
-      .then(data => { const rows = data.profiles || []; setProfileOptions(rows); setActiveProfileId(current => current || rows.find((p:any) => p.is_default)?.id || rows[0]?.id || ""); })
-      .catch(() => setProfileOptions([]));
+      .then(response => {
+        if (!response.ok) throw new Error(`Career profiles returned HTTP ${response.status}`);
+        return response.json();
+      })
+      .then(data => {
+        if (!active) return;
+        const rows = Array.isArray(data.profiles) ? data.profiles : [];
+        setProfileOptions(rows);
+        setActiveProfileId(current => current || rows.find((p:any) => p.is_default)?.id || rows[0]?.id || "");
+      })
+      .catch(() => { if (active) setProfileOptions([]); });
+    return () => { active = false; };
   }, [token]);
 
-  useEffect(() => { loadJobs(); }, [token, activeProfileId]);
+  useEffect(() => {
+    void loadJobs();
+    return () => { jobsRequestId.current += 1; };
+  }, [token, activeProfileId]);
 
   useEffect(() => {
     let active = true;
@@ -202,13 +221,13 @@ function Dashboard() {
       ].join(" ").toLowerCase();
 
       const matchesSearch = text.includes(search.toLowerCase().trim());
-      const isCyber = /cyber|security|soc analyst|penetration|information security|network security/i.test(
-        `${job.title} ${(job.tags || []).join(" ")}`
-      );
+      const roleText = `${job.title} ${(job.tags || []).join(" ")} ${job.description || ""}`;
+      const isCyber = /cyber|security|soc analyst|penetration|information security|network security/i.test(roleText);
+      const isSoftware = /software|developer|frontend|front-end|backend|back-end|full[- ]stack|web development|mobile development|application development|programming|javascript|typescript|react|node\.?js|python developer|java developer|\.net|c\+\+ developer/i.test(roleText);
       const matchesCategory =
         category === "all" ||
         (category === "cybersecurity" && isCyber) ||
-        (category === "software" && !isCyber);
+        (category === "software" && isSoftware);
 
       return matchesSearch && matchesCategory && (!remoteOnly || job.remote);
     });

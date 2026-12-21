@@ -28,7 +28,9 @@ async function readResponse(response: Response) {
   try { data = raw ? JSON.parse(raw) : {}; } catch { data = {}; }
   if (!response.ok) {
     const detail = typeof data.detail === "string" ? data.detail : `Request failed (HTTP ${response.status}).`;
-    throw new Error(detail);
+    const error = new Error(detail) as Error & { status?: number };
+    error.status = response.status;
+    throw error;
   }
   return data;
 }
@@ -76,12 +78,16 @@ export default function AuthGate({ children }: { children: ReactNode }) {
         const data = await readResponse(response);
         if (active) setUser(data);
       } catch (err) {
-        localStorage.removeItem("srjp_access_token");
-        if (active) {
+        if (!active) return;
+        const status = err instanceof Error ? (err as Error & { status?: number }).status : undefined;
+        // Keep a valid session during temporary network/API failures. Only clear
+        // credentials when the API explicitly rejects the access token.
+        if (status === 401 || status === 403) {
+          localStorage.removeItem("srjp_access_token");
           setToken("");
-          setUser(null);
-          setError(err instanceof Error ? err.message : "Your session could not be verified. Please sign in again.");
         }
+        setUser(null);
+        setError(err instanceof Error ? err.message : "Your session could not be verified. Please try again.");
       } finally {
         if (active) setLoading(false);
       }
