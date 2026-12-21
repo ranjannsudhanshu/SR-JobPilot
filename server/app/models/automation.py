@@ -43,6 +43,8 @@ class JobApplication(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     lead_id: Mapped[int | None] = mapped_column(ForeignKey("job_leads.id", ondelete="SET NULL"))
+    career_profile_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    resume_document_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     company: Mapped[str] = mapped_column(String(250), nullable=False)
     job_title: Mapped[str] = mapped_column(String(300), nullable=False)
     application_url: Mapped[str | None] = mapped_column(String(1500))
