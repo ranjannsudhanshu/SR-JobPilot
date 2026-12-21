@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import EmailAutomation from "./EmailAutomation";
 import CloudAgentSettings from "./CloudAgentSettings";
 import DailyReport from "./DailyReport";
+import ResumeStudio from "./ResumeStudio";
+import ProfileManager from "./ProfileManager";
 import AuthGate, { useAuth } from "./AuthGate";
 import {
   Activity, ArrowUpRight, Bell, Bookmark, BriefcaseBusiness, Mail,
@@ -35,6 +37,7 @@ type Page =
   | "Applications"
   | "Email Automation"
   | "Resume Studio"
+  | "My Profile"
   | "Interview Coach"
   | "Career Insights"
   | "Settings";
@@ -47,6 +50,7 @@ const navGroups = [
       { name: "Discover Jobs" as Page, icon: Search },
       { name: "Saved Jobs" as Page, icon: Bookmark },
       { name: "Applications" as Page, icon: BriefcaseBusiness },
+      { name: "My Profile" as Page, icon: Users },
       { name: "Email Automation" as Page, icon: Mail },
     ],
   },
@@ -399,8 +403,10 @@ function Dashboard() {
 
           {page === "Email Automation" && <EmailAutomation />}
 
+          {page === "My Profile" && <ProfileManager />}
+
           {page === "Resume Studio" && (
-            <ToolPlaceholder icon={<FileText size={28} />} eyebrow="RESUME WORKSPACE" title="Build a stronger resume." text="Prepare your resume for cybersecurity, network security and software development opportunities." features={["Upload and review your current resume", "Create role-specific resume versions", "Improve project and experience descriptions", "Check important job keywords"]} action="Resume analysis is not connected yet." />
+            <ResumeStudio />
           )}
 
           {page === "Interview Coach" && (
