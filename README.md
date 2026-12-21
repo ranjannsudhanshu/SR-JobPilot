@@ -13,6 +13,7 @@ SR JobPilot is an AI-assisted job discovery and application workspace built with
 - Application preparation, persistent saved jobs, follow-up reminders, user-scoped review queue and manual employer-confirmation recording.
 - Career helpers for heuristic ATS checks, skill-gap roadmaps, cover-letter templates, interview question generation, answer-practice rubric feedback and scam-warning screening.
 - Encrypted Gmail refresh-token storage using Fernet.
+- Optional daily Gmail career digest, disabled by default and sent only after explicit user opt-in.
 
 ## Optional Greenhouse and Lever job boards
 
@@ -41,6 +42,10 @@ These identifiers are the public board slugs/site names used by the employer's o
 8. Call `POST /api/automation/gmail/scan` to inspect recent job-related email and create job leads.
 
 Gmail access is read-only. The app searches recent messages using job-related Gmail query terms and stores parsed lead metadata, not full email bodies. Users can disconnect Gmail using `DELETE /api/automation/gmail/disconnect`.
+
+## Optional daily email digest
+
+The dashboard's cloud-agent settings include a separate **Email me a daily career digest** opt-in. It is disabled by default. When enabled, the deployed background worker sends a short summary to the connected Gmail address no more than once per 24 hours. The user must have connected Gmail with the gmail.send permission; users with older read-only consent must reconnect and approve the additional scope. The digest contains counts only and never sends applications or recruiter replies.
 
 ## Application automation safety
 
