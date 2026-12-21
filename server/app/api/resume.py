@@ -23,6 +23,10 @@ async def upload_resume(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    existing_count = db.query(ResumeDocument).filter(ResumeDocument.user_id == current_user.id).count()
+    if existing_count >= 4:
+        raise HTTPException(409, "Resume library limit reached. Delete one resume before uploading another.")
+
     original_filename = Path(file.filename or "").name
 
     if not original_filename:
