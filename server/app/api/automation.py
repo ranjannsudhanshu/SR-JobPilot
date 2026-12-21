@@ -1,0 +1,160 @@
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlencode
+
+import httpx
+import jwt
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import HTMLResponse
+from sqlalchemy.orm import Session
+
+from app.api.auth import get_current_user
+from app.core.config import settings
+from app.db import get_db
+from app.models.automation import GmailConnection, JobApplication, JobLead
+from app.models.user import User
+from app.services.gmail_jobs import encrypt_refresh_token, scan_gmail_jobs
+
+
+router = APIRouter(prefix="/api/automation", tags=["Email job automation"])
+GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
+GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
+GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
+
+
+def _oauth_ready():
+    if not settings.gmail_client_id or not settings.gmail_client_secret or not settings.gmail_redirect_uri:
+        raise HTTPException(503, "Configure GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET and GMAIL_REDIRECT_URI first.")
+    if not settings.gmail_token_encryption_key:
+        raise HTTPException(503, "Configure GMAIL_TOKEN_ENCRYPTION_KEY first.")
+
+
+@router.get("/gmail/connect")
+def connect_gmail(current_user: User = Depends(get_current_user)):
+    _oauth_ready()
+    state = jwt.encode(
+        {"sub": str(current_user.id), "purpose": "gmail_connect", "exp": datetime.now(timezone.utc) + timedelta(minutes=10)},
+        settings.jwt_secret,
+        algorithm=settings.jwt_algorithm,
+    )
+    params = {
+        "client_id": settings.gmail_client_id,
+        "redirect_uri": settings.gmail_redirect_uri,
+        "response_type": "code",
+        "scope": GMAIL_SCOPE + " https://www.googleapis.com/auth/userinfo.email",
+        "access_type": "offline",
+        "prompt": "consent",
+        "include_granted_scopes": "true",
+        "state": state,
+    }
+    return {"success": True, "authorization_url": GOOGLE_AUTH + "?" + urlencode(params)}
+
+
+@router.get("/gmail/callback", response_class=HTMLResponse)
+async def gmail_callback(code: str = Query(...), state: str = Query(...), db: Session = Depends(get_db)):
+    _oauth_ready()
+    try:
+        payload = jwt.decode(state, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+        if payload.get("purpose") != "gmail_connect":
+            raise ValueError("wrong purpose")
+        user_id = int(payload["sub"])
+    except Exception:
+        raise HTTPException(400, "Invalid or expired Gmail connection state.")
+    async with httpx.AsyncClient(timeout=20) as client:
+        token_response = await client.post(GOOGLE_TOKEN, data={
+            "code": code,
+            "client_id": settings.gmail_client_id,
+            "client_secret": settings.gmail_client_secret,
+            "redirect_uri": settings.gmail_redirect_uri,
+            "grant_type": "authorization_code",
+        })
+        if token_response.is_error:
+            raise HTTPException(400, "Google authorization could not be completed.")
+        tokens = token_response.json()
+        refresh_token = tokens.get("refresh_token")
+        if not refresh_token:
+            raise HTTPException(400, "Google did not provide a refresh token. Reconnect and approve offline access.")
+        info = await client.get("https://www.googleapis.com/oauth2/v2/userinfo", headers={"Authorization": f"Bearer {tokens['access_token']}"})
+        if info.is_error:
+            raise HTTPException(502, "Could not verify the connected Gmail address.")
+        gmail_email = info.json().get("email", "")
+    connection = db.query(GmailConnection).filter_by(user_id=user_id).first()
+    if connection:
+        connection.gmail_email = gmail_email
+        connection.refresh_token_encrypted = encrypt_refresh_token(refresh_token)
+    else:
+        db.add(GmailConnection(user_id=user_id, gmail_email=gmail_email, refresh_token_encrypted=encrypt_refresh_token(refresh_token)))
+    db.commit()
+    return HTMLResponse("<h2>Gmail connected to SR JobPilot</h2><p>You can close this tab and return to your dashboard.</p>")
+
+
+@router.get("/gmail/status")
+def gmail_status(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    connection = db.query(GmailConnection).filter_by(user_id=current_user.id).first()
+    return {"connected": bool(connection), "email": connection.gmail_email if connection else None}
+
+
+@router.delete("/gmail/disconnect")
+def disconnect_gmail(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    connection = db.query(GmailConnection).filter_by(user_id=current_user.id).first()
+    if connection:
+        db.delete(connection)
+        db.commit()
+    return {"success": True, "connected": False}
+
+
+@router.post("/gmail/scan")
+async def scan_email_for_jobs(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    connection = db.query(GmailConnection).filter_by(user_id=current_user.id).first()
+    if not connection:
+        raise HTTPException(400, "Connect Gmail before scanning job emails.")
+    return await scan_gmail_jobs(db, connection, current_user.id)
+
+
+@router.get("/leads")
+def list_job_leads(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    leads = db.query(JobLead).filter_by(user_id=current_user.id).order_by(JobLead.created_at.desc()).limit(100).all()
+    return {"success": True, "leads": [{
+        "id": x.id, "sender": x.sender, "subject": x.subject, "company": x.company,
+        "job_title": x.job_title, "apply_url": x.apply_url, "status": x.status,
+        "received_at": x.email_received_at,
+    } for x in leads]}
+
+
+@router.post("/leads/{lead_id}/prepare")
+def prepare_application(lead_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    lead = db.query(JobLead).filter_by(id=lead_id, user_id=current_user.id).first()
+    if not lead:
+        raise HTTPException(404, "Job lead not found.")
+    existing = db.query(JobApplication).filter_by(user_id=current_user.id, lead_id=lead.id).first()
+    if existing:
+        return {"success": True, "application": {"id": existing.id, "status": existing.status}, "already_prepared": True}
+    application = JobApplication(user_id=current_user.id, lead_id=lead.id, company=lead.company, job_title=lead.job_title, application_url=lead.apply_url, status="needs_review", notes="Created from a Gmail job-related email. Verify role, company and application URL before proceeding.")
+    db.add(application)
+    lead.status = "prepared"
+    db.commit()
+    db.refresh(application)
+    return {"success": True, "application": {"id": application.id, "status": application.status}}
+
+
+@router.get("/applications")
+def list_applications(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = db.query(JobApplication).filter_by(user_id=current_user.id).order_by(JobApplication.updated_at.desc()).limit(200).all()
+    return {"success": True, "applications": [{
+        "id": x.id, "company": x.company, "job_title": x.job_title, "application_url": x.application_url,
+        "status": x.status, "notes": x.notes, "created_at": x.created_at, "updated_at": x.updated_at,
+    } for x in rows]}
+
+
+@router.post("/applications/{application_id}/approve")
+def approve_application(application_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    application = db.query(JobApplication).filter_by(id=application_id, user_id=current_user.id).first()
+    if not application:
+        raise HTTPException(404, "Application not found.")
+    if not application.application_url:
+        raise HTTPException(400, "No application URL was found. Add a verified application URL before approval.")
+    if application.status == "submitted":
+        raise HTTPException(409, "This application is already marked as submitted.")
+    application.status = "approved_to_apply"
+    application.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"success": True, "status": application.status, "message": "Approved for the next application step. This endpoint does not submit an external application."}
