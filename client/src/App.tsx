@@ -129,6 +129,12 @@ function Dashboard() {
         throw new Error("Unexpected response from job service.");
       }
       setJobs(data.jobs);
+      const trackerResponse = await fetch(`${API}/api/automation/applications`, { headers: { Authorization: `Bearer ${token}` } });
+      if (trackerResponse.ok) {
+        const trackerData = await trackerResponse.json();
+        const trackedUrls = new Set((trackerData.applications || []).map((item: any) => item.application_url).filter(Boolean));
+        setApplied(data.jobs.filter((job: Job) => trackedUrls.has(job.url)).map((job: Job) => job.id));
+      }
       setApiOnline(true);
     } catch {
       setError(
@@ -184,10 +190,30 @@ function Dashboard() {
     );
   }
 
-  function markApplied(id: string) {
-    setApplied((previous) =>
-      previous.includes(id) ? previous : [...previous, id]
-    );
+  async function markApplied(id: string) {
+    if (applied.includes(id)) return;
+    const job = jobs.find(item => item.id === id);
+    if (!job || !activeProfileId) return;
+    try {
+      const resumeResponse = await fetch(`${API}/api/resume/list`, { headers: { Authorization: `Bearer ${token}` } });
+      const resumeData = await resumeResponse.json();
+      const resume = (resumeData.resumes || []).find((item: any) => item.career_profile_id === activeProfileId);
+      const response = await fetch(`${API}/api/automation/applications`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          company: job.company, job_title: job.title, application_url: job.url,
+          status: "planning", career_profile_id: activeProfileId,
+          resume_document_id: resume?.id || null,
+          notes: "Saved from job discovery. This entry is tracked only; no external application was submitted."
+        })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || "Could not add this job to the application tracker.");
+      setApplied(previous => [...previous, id]);
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : "Could not track this job.");
+    }
   }
 
   function navigate(next: Page) {
