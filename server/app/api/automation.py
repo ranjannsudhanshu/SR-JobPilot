@@ -241,7 +241,7 @@ def create_application(payload: dict = Body(...), current_user: User = Depends(g
     if not company or not job_title:
         raise HTTPException(422, "Company and job title are required.")
     status = str(payload.get("status", "planning")).strip().lower()
-    allowed = {"planning", "needs_review", "approved_to_apply", "applied", "interview", "rejected", "offer", "withdrawn"}
+    allowed = {"planning", "needs_review", "applied", "interview", "rejected", "offer", "withdrawn"}
     if status not in allowed:
         raise HTTPException(422, "Unsupported application status.")
     profile_id = payload.get("career_profile_id")
