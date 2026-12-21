@@ -35,10 +35,10 @@ The default for background job search and Gmail monitoring is **off**. A user mu
 ## Important current boundaries
 
 - The daily report metrics API is available at `GET /api/reports/daily`; automatic email delivery of the daily digest is not implemented yet.
-- The current public job-feed providers are Arbeitnow, Remotive and RemoteOK. LinkedIn, Naukri, Indeed, Foundit and Internshala are not connected by this worker yet. Add those only through permitted APIs/feeds or approved integrations.
+- The default public job-feed providers are Arbeitnow, Remotive and RemoteOK. Operators can additionally configure public Greenhouse board slugs with `GREENHOUSE_BOARDS` and Lever site names with `LEVER_SITES` (comma-separated). LinkedIn, Naukri, Indeed, Foundit and Internshala are not connected by this worker. Add those only through permitted APIs/feeds or approved integrations.
 - The worker only reads/classifies Gmail messages. A separate user-triggered Gmail application-email endpoint can send a selected profile's linked resume after explicit confirmation. Users must reconnect Gmail and approve the additional `gmail.send` OAuth scope. The worker never sends email automatically.
 - No job application is submitted by this worker. The application approval endpoint only marks an application ready for the next step; it does not submit an external form. CAPTCHA, OTP and site protections are not bypassed.
-- ATS checks, skill-gap estimates, cover-letter templates, interview question prompts and scam screening are currently heuristic/template-based helpers, not a connected generative-AI interview or guaranteed ATS/scam verdict.
+- ATS checks, skill-gap estimates, cover-letter templates, interview question prompts, interview-answer rubric feedback and scam screening are currently heuristic/template-based helpers, not a connected generative-AI interview or guaranteed ATS/scam verdict.
 - Separate career profiles, profile-linked resumes, profile-specific matching and application-to-resume references are supported (up to four profile/resume slots per user).
 - A worker process must remain running in production. If it is stopped, scheduled work pauses and resumes when it starts again.
 
