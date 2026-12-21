@@ -18,6 +18,7 @@ class UserResponse(BaseModel):
     full_name: str
     email: EmailStr
     is_active: bool
+    email_verified: bool = True
 
     model_config = ConfigDict(from_attributes=True)
 
