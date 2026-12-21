@@ -16,6 +16,8 @@ export default function CareerTools({ mode }: Props) {
   const [role, setRole] = useState("");
   const [company, setCompany] = useState("");
   const [description, setDescription] = useState("");
+  const [interviewQuestion, setInterviewQuestion] = useState("");
+  const [interviewAnswer, setInterviewAnswer] = useState("");
   const [senderEmail, setSenderEmail] = useState("");
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState("");
@@ -38,7 +40,7 @@ export default function CareerTools({ mode }: Props) {
   async function run(tool: string) {
     setBusy(tool); setError(""); setResult(null);
     try {
-      const payload: any = { profile_id: profileId, resume_id: resumeId, role, company, job_description: description, sender_email: senderEmail, url };
+      const payload: any = { profile_id: profileId, resume_id: resumeId, role, company, job_description: description, sender_email: senderEmail, url, question: interviewQuestion, answer: interviewAnswer };
       const response = await fetch(API + "/api/career-tools/" + tool, { method: "POST", headers, body: JSON.stringify(payload) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "The career tool could not complete this request.");
@@ -67,7 +69,7 @@ export default function CareerTools({ mode }: Props) {
       {!isInterview && label("Company (for cover letter / scam check)", company, setCompany, "Company name")}
       {label("Job description or message text", description, setDescription, "Paste the job description, required skills or recruiter message…", true)}
       {!isInterview && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(210px,1fr))", gap: 10 }}>{label("Recruiter email", senderEmail, setSenderEmail, "hr@company.com")}{label("Job / application URL", url, setUrl, "https://company.com/careers")}</div>}
-      {isInterview ? <button disabled={!!busy || !profileId} onClick={() => void run("interview")} style={button}><MessageCircle size={16} /> {busy ? "Preparing…" : "Generate interview questions"}</button> :
+      {isInterview ? <><button disabled={!!busy || !profileId} onClick={() => void run("interview")} style={button}><MessageCircle size={16} /> {busy ? "Preparing…" : "Generate interview questions"}</button><div style={{ borderTop: "1px solid #ffffff20", paddingTop: 12, display: "grid", gap: 9 }}><strong>Practice an answer</strong>{label("Interview question", interviewQuestion, setInterviewQuestion, "Paste one question from your interview practice…", true)}{label("Your answer", interviewAnswer, setInterviewAnswer, "Write how you would answer in a real interview…", true)}<button disabled={!!busy || !profileId || interviewQuestion.trim().length < 8 || interviewAnswer.trim().length < 30} onClick={() => void run("interview/evaluate")} style={button}><Target size={15} /> {busy ? "Reviewing…" : "Evaluate my answer"}</button></div></> :
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button disabled={!!busy || !profileId} onClick={() => void run("ats")} style={button}><FileCheck2 size={15} /> ATS check</button>
           <button disabled={!!busy || !profileId} onClick={() => void run("skill-gap")} style={button}><Target size={15} /> Skill gap</button>
@@ -82,6 +84,7 @@ export default function CareerTools({ mode }: Props) {
       {result.tool === "skill-gap" && <><strong>Skill coverage: {result.coverage_percent}%</strong><p>Matched: {(result.matched_skills || []).join(", ") || "None"}</p><p>Missing: {(result.missing_skills || []).join(", ") || "None"}</p>{Object.entries(result.roadmap || {}).map(([period, tasks]: any) => <div key={period}><strong>{period.replace("_", " ").toUpperCase()}</strong><ul>{tasks.map((task: string) => <li key={task}>{task}</li>)}</ul></div>)}</>}
       {result.tool === "cover-letter" && <><textarea readOnly rows={16} value={result.cover_letter} style={{ ...field, whiteSpace: "pre-wrap" }} /><button style={button} onClick={() => void navigator.clipboard.writeText(result.cover_letter)}><Clipboard size={15} /> Copy cover letter</button><p style={{ color: "#9da7c1", fontSize: 10 }}>{result.method}</p></>}
       {result.tool === "interview" && <><p>Practice for: <strong>{result.role}</strong></p>{result.questions.map((q: any, i: number) => <div key={i} style={{ borderTop: "1px solid #ffffff18", padding: "10px 0" }}><span style={{ color: "#b6a4ff", fontSize: 10 }}>{q.category}</span><div>{i + 1}. {q.question}</div></div>)}</>}
+      {result.tool === "interview/evaluate" && <><div style={{ fontSize: 34, fontWeight: 800, color: "#b6a4ff" }}>{result.practice_score}/100</div><p style={{ color: "#9da7c1", fontSize: 11 }}>Practice rubric score · {result.word_count} words</p><strong>Rubric</strong><ul>{Object.entries(result.rubric || {}).map(([key, value]) => <li key={key}>{key.replace(/_/g, " ")}: {String(value)}</li>)}</ul><strong>Strengths</strong><ul>{(result.strengths || []).map((x: string) => <li key={x}>{x}</li>)}</ul><strong>Improvements</strong><ul>{(result.improvements || []).map((x: string) => <li key={x}>{x}</li>)}</ul><p style={{ color: "#9da7c1", fontSize: 10 }}>{result.method}</p></>}
       {result.tool === "scam-check" && <><div style={{ fontSize: 28, fontWeight: 800, color: result.risk_level === "high" ? "#ff8585" : result.risk_level === "medium" ? "#f4be70" : "#7edbb0" }}>{result.risk_level.toUpperCase()} RISK · {result.risk_score}/100</div><ul>{result.warning_signs.map((x: string) => <li key={x}>{x}</li>)}</ul><ul>{result.checks.map((x: string) => <li key={x}>{x}</li>)}</ul><p style={{ color: "#9da7c1", fontSize: 10 }}>{result.disclaimer}</p></>}
     </section>}
   </div>;
