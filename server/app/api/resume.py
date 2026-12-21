@@ -174,3 +174,25 @@ def analyze_latest_resume(
             "needs_review": True,
         },
     }
+
+
+@router.get("/list")
+def list_resumes(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = db.query(ResumeDocument).filter(ResumeDocument.user_id == current_user.id).order_by(ResumeDocument.uploaded_at.desc()).limit(50).all()
+    return {"success": True, "resumes": [{"id": x.id, "filename": x.original_filename, "file_type": x.file_type, "text_characters": len(x.extracted_text or ""), "uploaded_at": x.uploaded_at} for x in rows]}
+
+
+@router.delete("/{resume_id}")
+def delete_resume(resume_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    document = db.query(ResumeDocument).filter(ResumeDocument.id == resume_id, ResumeDocument.user_id == current_user.id).first()
+    if not document:
+        raise HTTPException(404, "Resume not found.")
+    path = Path(document.file_path)
+    db.delete(document)
+    profile = db.query(CandidateProfile).filter(CandidateProfile.user_id == current_user.id).first()
+    if profile and profile.resume_path == document.file_path:
+        replacement = db.query(ResumeDocument).filter(ResumeDocument.user_id == current_user.id, ResumeDocument.id != resume_id).order_by(ResumeDocument.uploaded_at.desc()).first()
+        profile.resume_path = replacement.file_path if replacement else None
+    db.commit()
+    path.unlink(missing_ok=True)
+    return {"success": True, "message": "Resume deleted."}
