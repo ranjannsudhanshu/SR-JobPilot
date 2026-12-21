@@ -61,3 +61,33 @@ def test_resume_extractor_rejects_unsupported_and_invalid_files():
     with pytest.raises(HTTPException) as invalid_pdf:
         extract_resume_text("resume.pdf", b"not a pdf")
     assert invalid_pdf.value.status_code == 400
+
+
+
+def test_resume_path_must_stay_inside_own_user_folder(tmp_path, monkeypatch):
+    import app.services.resumes as resume_service
+
+    monkeypatch.setattr(resume_service, "UPLOAD_DIR", tmp_path / "resumes")
+    own_folder = tmp_path / "resumes" / "user_7"
+    own_folder.mkdir(parents=True)
+    owned_file = own_folder / "resume.pdf"
+    owned_file.write_bytes(b"%PDF-test")
+    assert resume_service.resolve_resume_path(7, str(owned_file)) == owned_file.resolve()
+
+    outside_file = tmp_path / "private.txt"
+    outside_file.write_text("do not expose")
+    with pytest.raises(HTTPException) as outside:
+        resume_service.resolve_resume_path(7, str(outside_file))
+    assert outside.value.status_code == 400
+
+
+def test_resume_path_rejects_another_users_folder(tmp_path, monkeypatch):
+    import app.services.resumes as resume_service
+
+    monkeypatch.setattr(resume_service, "UPLOAD_DIR", tmp_path / "resumes")
+    other_folder = tmp_path / "resumes" / "user_8"
+    other_folder.mkdir(parents=True)
+    other_file = other_folder / "resume.pdf"
+    other_file.write_bytes(b"%PDF-test")
+    with pytest.raises(HTTPException):
+        resume_service.resolve_resume_path(7, str(other_file))

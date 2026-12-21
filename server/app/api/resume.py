@@ -9,7 +9,7 @@ from app.models.career_profile import CareerProfile
 from app.models.resume import ResumeDocument
 from app.models.user import CandidateProfile, User
 from app.services.profile_extractor import analyze_resume
-from app.services.resumes import MAX_FILE_SIZE, extract_resume_text, save_resume
+from app.services.resumes import MAX_FILE_SIZE, extract_resume_text, resolve_resume_path, save_resume
 
 router = APIRouter(prefix="/api/resume", tags=["Resume"])
 
@@ -111,8 +111,8 @@ async def upload_resume(
     if len(content) > MAX_FILE_SIZE:
         raise HTTPException(413, "Maximum resume file size is 5 MB.")
     extracted_text, file_type = extract_resume_text(original_filename, content)
-    stored_filename, file_path = save_resume(current_user.id, file_type, content)
     profile = get_or_create_profile(db, current_user.id, profile_id)
+    stored_filename, file_path = save_resume(current_user.id, file_type, content)
     document = ResumeDocument(
         user_id=current_user.id,
         original_filename=original_filename,
@@ -201,7 +201,7 @@ def delete_resume(resume_id: int, current_user: User = Depends(get_current_user)
     document = db.query(ResumeDocument).filter_by(id=resume_id, user_id=current_user.id).first()
     if not document:
         raise HTTPException(404, "Resume not found.")
-    path = Path(document.file_path)
+    path = resolve_resume_path(current_user.id, document.file_path)
     db.delete(document)
     legacy = db.query(CandidateProfile).filter_by(user_id=current_user.id).first()
     if legacy and legacy.resume_path == document.file_path:

@@ -22,6 +22,7 @@ from app.models.career_profile import CareerProfile
 from app.models.resume import ResumeDocument
 from app.models.user import User
 from app.services.gmail_jobs import encrypt_refresh_token, scan_gmail_jobs, scan_gmail_hr_messages
+from app.services.resumes import resolve_resume_path
 from app.models.reporting import FollowUpTask, HRMessage
 
 
@@ -134,7 +135,7 @@ async def send_application_email(payload: dict = Body(...), current_user: User =
         access_token = token_response.json().get("access_token")
         if not access_token:
             raise HTTPException(502, "Google did not return an access token.")
-        file_path = Path(resume.file_path)
+        file_path = resolve_resume_path(current_user.id, resume.file_path)
         if not file_path.is_file():
             raise HTTPException(404, "The selected resume file is no longer available.")
         attachment = file_path.read_bytes()
@@ -363,7 +364,7 @@ def application_readiness(application_id: int, current_user: User = Depends(get_
 
     profile = db.query(CareerProfile).filter_by(id=application.career_profile_id, user_id=current_user.id).first() if application.career_profile_id else None
     resume = db.query(ResumeDocument).filter_by(id=application.resume_document_id, user_id=current_user.id).first() if application.resume_document_id else None
-    resume_valid = bool(resume and profile and resume.career_profile_id == profile.id and Path(resume.file_path).is_file())
+    resume_valid = bool(resume and profile and resume.career_profile_id == profile.id and resolve_resume_path(current_user.id, resume.file_path).is_file())
     required = []
     recommended = []
     def check(label, value, target):

@@ -86,3 +86,17 @@ def save_resume(user_id: int, extension: str, content: bytes) -> tuple[str, str]
     file_path.write_bytes(content)
 
     return stored_filename, str(file_path)
+
+
+
+def resolve_resume_path(user_id: int, stored_path: str) -> Path:
+    """Resolve a resume path only when it remains inside that user's storage folder."""
+    user_folder = (UPLOAD_DIR / f"user_{user_id}").resolve()
+    candidate = Path(stored_path).expanduser().resolve()
+    try:
+        candidate.relative_to(user_folder)
+    except ValueError:
+        raise HTTPException(400, "The stored resume path is outside your private storage area.")
+    if candidate == user_folder:
+        raise HTTPException(400, "The stored resume path is invalid.")
+    return candidate
