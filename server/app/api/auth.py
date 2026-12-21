@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.models.user import User
-from app.schemas.auth import RegisterRequest, LoginRequest, TokenResponse
+from app.schemas.auth import RegisterRequest, LoginRequest, TokenResponse, RegistrationResponse
 from app.core.config import settings
 from app.core.security import hash_password, verify_password, create_access_token, decode_access_token
 from app.services.account_email import send_account_email
@@ -51,7 +51,7 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(bearer_
     return user
 
 
-@router.post("/register", response_model=TokenResponse)
+@router.post("/register", response_model=RegistrationResponse)
 def register(data: RegisterRequest, db: Session = Depends(get_db)):
     email = str(data.email).strip().lower()
     admin_emails = {value.strip().lower() for value in settings.admin_emails.split(",") if value.strip()}
